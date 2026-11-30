@@ -430,7 +430,7 @@ function pintar() {
   if (!D) return;
   const { vista, args } = ruta();
   if (vista !== 'simulacro' && relojId) { clearInterval(relojId); relojId = null; }
-  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, leyes: vLeyes, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
+  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, leyes: vLeyes, cambios: vCambios, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
   const f = vistas[vista] || vInicio;
   pintarNav(vista);
   const main = $('#main');
@@ -545,17 +545,18 @@ function temarioHTML(tid) {
   const cerrar = () => { if (lista) { html += `</${lista}>`; lista = null; } };
   const cambio = (b) => (b.cambio ? `<span class="cambio">${esc(b.cambio)}</span>` : '');
   t.bloques.forEach((b, i) => {
+    const ancla = b.cambio ? ` id="b-${i}"` : '';   // «Cambios respecto a tu temario» lleva a este párrafo
     if (b.t === 'li' || b.t === 'ol') {
       const tipo = b.t === 'li' ? 'ul' : 'ol';
       if (lista !== tipo) { cerrar(); html += `<${tipo}>`; lista = tipo; }
-      html += `<li>${b.h}${cambio(b)}</li>`; return;
+      html += `<li${ancla}>${b.h}${cambio(b)}</li>`; return;
     }
     cerrar();
     const sec = secs[i];
     const marca = sec ? `<span class="marca-ap"><span class="chip ${sec.n >= 5 ? 'mal' : sec.n >= 2 ? 'aviso' : ''}">${sec.n} ${sec.n === 1 ? 'pregunta' : 'preguntas'} de examen</span><button class="boton peque" data-ap="${tid}|${i}">Practicarlas</button></span>` : '';
     if (b.t === 'h1' || b.t === 'h2') html += `<h2 id="ap-${i}">${b.h}</h2>${marca}`;
     else if (b.t === 'h3') html += `<h3 id="ap-${i}">${b.h}</h3>${marca}${cambio(b)}`;
-    else if (b.t === 'p') html += `<p>${b.h}${cambio(b)}</p>`;
+    else if (b.t === 'p') html += `<p${ancla}>${b.h}${cambio(b)}</p>`;
     else if (b.t === 'table') html += tablaHTML(b.rows);
   });
   cerrar();
@@ -573,6 +574,50 @@ document.addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------------ vistas
+// ----------------------------------------------------- cambios respecto al temario de Daniel (temario.json → cambios)
+// Lo que una ley cambió DESPUÉS de la edición del temario (31-8-2026), comprobado en el BOE y marcado en amarillo en su párrafo.
+const cambiosTemario = () => (TD && TD.cambios) || [];
+const cambiosPendientes = () => cambiosTemario().filter((c) => !(E.vistos || {})['c:' + c.id]);
+function marcarCambiosVistos(lista) { E.vistos = E.vistos || {}; for (const c of lista) E.vistos['c:' + c.id] = Date.now(); guardar(); }
+function listaCambiosHTML(lista, conVistos = false) {
+  const porTema = {};
+  for (const c of lista) (porTema[c.tema] = porTema[c.tema] || []).push(c);
+  const fechaES = (f) => (f ? new Date(f + 'T00:00:00').toLocaleDateString('es-ES') : '');
+  return Object.keys(porTema).sort().map((tid) => `<div class="cambios-tema"><h3><a href="#/tema/${tid}">${tid}</a> · ${esc((T[tid] || {}).titulo || '')}</h3>
+    ${porTema[tid].map((c) => `<div class="cambio-item${conVistos && (E.vistos || {})['c:' + c.id] ? ' visto' : ''}">
+      <p class="peque suave" style="margin:0 0 4px">${esc(fechaES(c.fecha))}${c.norma ? ' · ' + esc(c.norma) : ''}</p>
+      <p style="margin:0 0 6px">${esc(c.nota.replace(/^Desde el [\d-]+\s*/, '').replace(/^\((.*?)\)\s*:?\s*/, '$1: '))}</p>
+      <a class="boton peque" data-ir-cambio="${tid}|${c.i}" href="#/tema/${tid}/temario/${c.i}">Ver en el temario</a>${c.fuente ? ` <a class="peque" href="${esc(c.fuente)}" target="_blank" rel="noopener">BOE</a>` : ''}</div>`).join('')}</div>`).join('');
+}
+function vCambios(main) {
+  cabecera('Cambios en tu temario', { atras: '#/' });
+  const todos = cambiosTemario();
+  const pend = cambiosPendientes();
+  main.innerHTML = `<p class="suave">Lo que ha cambiado por ley desde la edición del temario de Daniel Rodríguez (31-8-2026), comprobado en el BOE. Cada cambio está también marcado en amarillo en su tema.</p>
+    ${pend.length ? `<div class="botones" style="margin-bottom:12px"><button class="boton primario" id="todo-visto">Marcar los ${pend.length} como vistos</button></div>` : '<p class="suave peque">Los has visto todos.</p>'}
+    <div class="tarjeta">${todos.length ? listaCambiosHTML(todos, true) : '<p class="suave" style="margin:0">Cargando…</p>'}</div>`;
+  const b = $('#todo-visto', main); if (b) b.onclick = () => { marcarCambiosVistos(pend); aviso('Marcados como vistos'); pintar(); };
+  if (!todos.length) cargarTemario().then(() => { if (ruta().vista === 'cambios') pintar(); });
+}
+// Nada más abrir la app: si hay cambios que no has visto, salen en una hoja.
+function avisarCambiosAlAbrir() {
+  const pend = cambiosPendientes();
+  if (!pend.length || sessionStorage.getItem('c1.cambios.mas.tarde') || ['test', 'simulacro', 'supuesto'].includes(ruta().vista) || $('#hoja-cambios')) return;
+  const hoja = document.createElement('div');
+  hoja.id = 'hoja-cambios'; hoja.className = 'hoja-fondo';
+  hoja.innerHTML = `<div class="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo">
+    <p class="voz" style="margin:0">Cambios de ley</p>
+    <h2 id="hoja-titulo" style="margin:4px 0 6px">${pend.length} ${pend.length === 1 ? 'cambio' : 'cambios'} respecto a tu temario</h2>
+    <p class="suave peque" style="margin:0 0 10px">Desde la edición del temario de Daniel (31-8-2026). Comprobados en el BOE y marcados en amarillo en cada tema.</p>
+    <div class="hoja-lista">${listaCambiosHTML(pend)}</div>
+    <div class="botones hoja-botones"><button class="boton primario" id="hoja-visto">Entendido</button><button class="boton" id="hoja-luego">Más tarde</button></div></div>`;
+  document.body.appendChild(hoja);
+  document.documentElement.classList.add('con-hoja');
+  const cerrar = () => { hoja.remove(); document.documentElement.classList.remove('con-hoja'); };
+  $('#hoja-visto', hoja).onclick = () => { marcarCambiosVistos(pend); cerrar(); if (ruta().vista === 'inicio') pintar(); };
+  $('#hoja-luego', hoja).onclick = () => { sessionStorage.setItem('c1.cambios.mas.tarde', '1'); cerrar(); };
+  hoja.addEventListener('click', (e) => { if (e.target.closest('[data-ir-cambio]')) { sessionStorage.setItem('c1.cambios.mas.tarde', '1'); cerrar(); } });
+}
 function vInicio(main) {
   cabecera('Sala de Estudio');
   const d = diagnostico();
@@ -583,10 +628,12 @@ function vInicio(main) {
   const fecha = E.ajustes.fecha ? new Date(E.ajustes.fecha + 'T00:00:00') : null;
   const dias = fecha ? Math.ceil((fecha - new Date()) / 864e5) : null;
   const cambios = novedadesRecientes().filter(([sid]) => !(E.vistos || {})[sid]);
+  const pendTemario = cambiosPendientes();
   const [c1, ...resto] = d.consejos;
   const hechas = plan.tareas.filter((t) => t.hecha).length;
   main.innerHTML = `
     <p class="suave" style="margin-top:4px">${saludo()}${fecha && dias >= 0 ? ` Quedan <b>${dias}</b> días para el examen.` : ''} Fase: <b>${FASES[d.fase][0].toLowerCase()}</b>.</p>
+    ${pendTemario.length ? `<a class="tarjeta nota-cambio" href="#/cambios" style="display:block;text-decoration:none;color:inherit"><p style="margin:0 0 4px"><span class="chip aviso">Cambios de ley</span></p><p style="margin:0"><b>${pendTemario.length} ${pendTemario.length === 1 ? 'cambio' : 'cambios'} respecto a tu temario</b> que aún no has visto. Tócalo para verlos.</p></a>` : ''}
     ${cambios.map(([sid, s]) => `<div class="tarjeta nota-cambio"><p style="margin:0 0 6px"><span class="chip aviso">Cambio de ley · ${esc(new Date(s.fecha + 'T00:00:00').toLocaleDateString('es-ES'))}</span></p><p style="margin:0 0 10px"><b>${esc(s.titulo)}</b>. Afecta a ${s.temas.map((t) => `<a href="#/tema/${t}">${t}</a>`).join(', ')}.</p><div class="botones"><a class="boton peque primario" href="#/tema/${s.temas[0]}">Ver qué cambia</a><button class="boton peque" data-visto="${esc(sid)}">Entendido</button></div></div>`).join('')}
     ${c1 ? `<div class="tarjeta preparador">
       <p class="voz">Tu preparador</p>
@@ -670,7 +717,7 @@ function saludo() {
 
 function vMas(main) {
   cabecera('Más');
-  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
+  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['cambios', 'Cambios en tu temario', 'Lo que ha cambiado por ley desde su edición'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
     .map(([k, n, s]) => `<a class="fila-tema" href="#/${k}" style="grid-template-columns:34px 1fr auto"><span class="pestana" style="padding:0;color:var(--accent)">${icono(k)}</span><span><span class="t">${n}</span><span class="sub">${s}</span></span><span class="suave">›</span></a>`).join('')}</div>`;
 }
 
@@ -745,7 +792,7 @@ function vTema(main, [tid, pest, ancla]) {
     else if (!TD.temas[tid]) cuerpo = '<p class="vacio">Este tema no está en el temario de Daniel Rodríguez.</p>';
     else {
       cuerpo = `${avisoReciente}${leyesTema(t)}${resumenApartados(tid)}<p class="suave peque">Temario de Daniel Rodríguez Oposiciones · fase ${TD.temas[tid].fase} de 10${TD.temas[tid].estrella ? ' · tema estrella' : ''}. Lo que haya cambiado por ley después de su edición va corregido en amarillo.</p>${temarioHTML(tid)}`;
-      if (ancla) setTimeout(() => { const el = document.getElementById(`ap-${ancla}`); if (el) { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); } }, 30);
+      if (ancla) setTimeout(() => { const el = document.getElementById(`ap-${ancla}`) || document.getElementById(`b-${ancla}`); if (el) { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); } }, 30);
     }
   } else if (pest === 'guia') cuerpo = avisoReciente + bloquesDoc(D.documentos[`guia:${tid}`]);
   else if (pest === 'esquema') cuerpo = avisoReciente + bloquesDoc(D.documentos[`esquema:${tid}`]);
@@ -1653,6 +1700,7 @@ async function arrancar() {
   D.convocatorias.forEach((c) => (CONV[c.id] = c));
   pintar();
   sincronizarAhora();
+  cargarTemario().then(() => { avisarCambiosAlAbrir(); }).catch(() => {});
   cargarTemario().then(() => { if (['inicio', 'tema', 'temas', 'plan', 'preparador'].includes(ruta().vista)) { pintar.mantenerScroll = true; pintar(); } });
 }
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

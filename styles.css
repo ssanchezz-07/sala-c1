@@ -415,3 +415,15 @@ details.art .art-t { font-weight: 560; line-height: 1.35; overflow-wrap: anywher
 .leyes-tema .suave { margin-right: 2px; }
 a.chip { min-height: 30px; padding: 4px 11px; text-decoration: none; background: var(--accent-weak); color: var(--accent); }
 a.leer-art { font-weight: 650; white-space: nowrap; padding: 6px 0; }
+
+/* Cambios respecto al temario: hoja al abrir la app y lista */
+.hoja-fondo { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; background: rgba(20, 18, 15, .45); }
+.hoja { width: min(560px, 100%); max-height: 86dvh; display: flex; flex-direction: column; padding: 18px 18px calc(14px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; background: var(--surface); box-shadow: 0 -8px 30px rgba(0, 0, 0, .2); }
+@media (min-width: 700px) { .hoja-fondo { align-items: center; } .hoja { border-radius: 18px; } }
+.hoja-lista { overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
+.hoja-botones { margin-top: 12px; }
+html.con-hoja { overflow: hidden; }
+.cambios-tema h3 { margin: 14px 0 8px; font-size: 1rem; }
+.cambios-tema:first-child h3 { margin-top: 0; }
+.cambio-item { padding: 10px 12px; margin-bottom: 8px; border-left: 3px solid var(--warn); border-radius: 0 var(--radio-s) var(--radio-s) 0; background: var(--warn-weak); }
+.cambio-item.visto { opacity: .6; }
