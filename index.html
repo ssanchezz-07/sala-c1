@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sala de Estudio C1</title>
+  <meta name="description" content="Estudio de la oposición al Cuerpo General Administrativo del Estado (C1) con las preguntas reales de 2018 a 2025.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3ec">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141618">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Sala C1">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="lateral" aria-label="Secciones">
+      <div class="marca"><span class="marca-sello">C1</span><span><b>Sala de Estudio</b><small>Administrativo del Estado</small></span></div>
+      <div class="lateral-enlaces" id="nav-lateral"></div>
+    </nav>
+    <header class="cabecera" id="cabecera">
+      <button class="atras" id="btn-atras" aria-label="Volver" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1 id="titulo">Sala de Estudio</h1>
+      <span class="cabecera-extra" id="cabecera-extra"></span>
+    </header>
+    <main id="main" tabindex="-1">
+      <div class="cargando" id="cargando"><span class="marca-sello">C1</span><p>Cargando las 1.115 preguntas…</p></div>
+    </main>
+    <nav class="pestanas" id="nav-pestanas" aria-label="Secciones"></nav>
+  </div>
+  <div class="aviso-flotante" id="aviso" role="status" aria-live="polite"></div>
+  <script src="vendor/ts-fsrs.umd.js"></script>
+  <script src="nube.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

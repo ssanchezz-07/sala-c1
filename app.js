@@ -1,0 +1,1457 @@
+/* Sala de Estudio C1 — app de una sola página, sin dependencias salvo ts-fsrs.
+   Contenido: data/contenido.json (lo genera tools/extraer.py desde los PDF de Pablo). */
+'use strict';
+
+// ------------------------------------------------------------------ utilidades
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 1.115 y 10,2: punto de miles también con cuatro cifras, como en los informes de Pablo.
+const fmt = (n, d = 0) => { const [e, f] = Math.abs(Number(n)).toFixed(d).split('.'); return (Number(n) < 0 ? '−' : '') + e.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (f ? ',' + f : ''); };
+const pct = (a, b, d = 0) => (b ? fmt((100 * a) / b, d) + ' %' : '—');
+const sinTildes = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const hoy = () => new Date().toLocaleDateString('sv-SE');
+const barajar = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const LETRAS = 'abcd';
+
+const ICONOS = {
+  inicio: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>',
+  preparador: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  temas: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>',
+  practicar: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+  repaso: '<path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/>',
+  supuesto: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 12h6M10 16h6"/>',
+  simulacro: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9.5 2h5"/>',
+  plan: '<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+  chuletario: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  analisis: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  mas: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+};
+const icono = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n]}</svg>`;
+
+function aviso(txt) {
+  const el = $('#aviso'); el.textContent = txt; el.classList.add('ver');
+  clearTimeout(aviso.t); aviso.t = setTimeout(() => el.classList.remove('ver'), 2200);
+}
+
+// ------------------------------------------------------------------ datos
+let D = null;            // contenido.json
+let Q = {};              // preguntas por id
+let T = {};              // temas por id
+let PT = {};             // ids de preguntas por tema
+const CONV = {};         // convocatorias por id
+const PARTE = { T: 'Primera parte', S1: 'Supuesto I', S2: 'Supuesto II' };
+const convNombre = (cid) => { const c = CONV[cid]; return c ? (c.nombre || `${c.anio} ${c.tipo === 'Ordinaria' ? 'ordinaria' : 'extraordinaria'}`) : cid; };
+// Temario de Daniel Rodríguez (data/temario.json, aparte porque pesa 2 MB) y su simulacro de 2026, que NO es oficial:
+// sus preguntas no entran en estadísticas, preparador ni repaso.
+let TD = null, _cargandoTD = null;
+function cargarTemario() {
+  if (TD) return Promise.resolve(TD);
+  if (!_cargandoTD) _cargandoTD = (NUBE.publicada() ? NUBE.leerDatos('temario') : fetch('data/temario.json').then((r) => r.json())).then((t) => {
+    TD = t;
+    const sim = t.simulacro;
+    if (sim) {
+      CONV[sim.id] = { id: sim.id, anio: 2026, tipo: 'Academia', nombre: 'Daniel Rodríguez 2026 (no oficial)' };
+      D.supuestos[sim.id] = sim.supuestos;
+      sim.preguntas.forEach((q) => (Q[q.id] = aplicarHoy(Object.assign({}, q, { conv: sim.id, tema: null, academia: true, anulada: false, tipos: [] }))));
+    }
+    return t;
+  }).catch(() => null);
+  return _cargandoTD;
+}
+// Respuesta de hoy (exp.hoy): la ley cambió después del examen, la plantilla estaba mal o valen dos opciones.
+// Se corrige con la de hoy y la oficial queda en okOficial; si hoy no vale ninguna, la pregunta no puntúa (desfasada).
+// Regla de Pablo (30-11): la respuesta correcta es SIEMPRE la de la plantilla oficial. «hoy» solo informa
+// de un cambio de ley posterior al examen; no cambia la corrección.
+function aplicarHoy(q) {
+  return q;
+}
+const esBuena = (q, i) => (q.validas ? q.validas.includes(i) : i === q.ok);
+const noCuenta = (q) => q.anulada || q.desfasada;
+const corregible = (q) => q.ok !== null && !noCuenta(q);
+
+// ------------------------------------------------------------------ progreso
+const CLAVE = 'c1.estado.v1';
+const ESTADO_VACIO = () => ({ v: 1, intentos: {}, fsrs: {}, vueltas: {}, sims: [], dias: {}, ajustes: { horas: 20, tema: 'sistema', fecha: '', retencion: 0.9 } });
+let E = cargarEstado();
+function cargarEstado() {
+  try {
+    const e = JSON.parse(localStorage.getItem(CLAVE));
+    if (e && e.v === 1) return Object.assign(ESTADO_VACIO(), e, { ajustes: Object.assign(ESTADO_VACIO().ajustes, e.ajustes || {}) });
+  } catch (_) { /* estado dañado: se empieza de cero */ }
+  return ESTADO_VACIO();
+}
+function guardar(sincronizar = true) {
+  try { localStorage.setItem(CLAVE, JSON.stringify(E)); } catch (_) { aviso('No se pudo guardar el progreso en este aparato'); }
+  if (sincronizar) programarSync();
+}
+// Sincronización cifrada PC ⇄ móvil (nube.js): al abrir, unos segundos después de guardar y al salir de la app.
+let _syncTemp = null;
+function programarSync() { clearTimeout(_syncTemp); _syncTemp = setTimeout(sincronizarAhora, 15000); }
+function sincronizarAhora(avisar = false) {
+  if (typeof NUBE === 'undefined' || !NUBE.syncActiva()) return Promise.resolve();
+  return NUBE.sincronizar(() => E, (otro) => { fusionar(otro); planificador = null; }).then((res) => {
+    if (res === 'bajado') {
+      guardar(false);
+      if (!['test', 'simulacro', 'supuesto'].includes(ruta().vista)) { pintar.mantenerScroll = true; pintar(); }
+    }
+    if (avisar) aviso(res === 'bajado' ? 'Progreso del otro aparato recibido' : 'Sincronizado');
+    if (ruta().vista === 'mas' || ruta().vista === 'ajustes') { const n = document.getElementById('nube'); if (n) pintarNube(n); }
+  }).catch(() => { if (avisar) aviso('No se pudo sincronizar: prueba con conexión'); });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { clearTimeout(_syncTemp); sincronizarAhora(); } });
+
+let planificador = null;
+function sched() {
+  if (!planificador) planificador = FSRS.fsrs({ request_retention: E.ajustes.retencion || 0.9, enable_fuzz: true });
+  return planificador;
+}
+function tarjeta(id) {
+  const c = E.fsrs[id];
+  if (!c) return null;
+  return Object.assign({}, c, { due: new Date(c.due), last_review: c.last_review ? new Date(c.last_review) : undefined });
+}
+function calificar(id, rating, cuando = new Date()) {
+  const previa = tarjeta(id) || FSRS.createEmptyCard(cuando);
+  const { card } = sched().next(previa, cuando, rating);
+  E.fsrs[id] = Object.assign({}, card, { due: card.due.toISOString(), last_review: card.last_review ? new Date(card.last_review).toISOString() : null });
+}
+function registrar(id, elegida, modo, dude = false) {
+  const q = Q[id];
+  if (!q || !corregible(q)) return null;
+  const ok = esBuena(q, elegida);
+  (E.intentos[id] = E.intentos[id] || []).push([Date.now(), elegida, ok ? 1 : 0, modo]);
+  if (E.intentos[id].length > 30) E.intentos[id].splice(0, E.intentos[id].length - 30);
+  const R = FSRS.Rating;
+  calificar(id, !ok ? R.Again : dude ? R.Hard : R.Good);
+  const d = hoy(); E.dias[d] = (E.dias[d] || 0) + 1;
+  if (!E.inicio) E.inicio = Date.now();
+  // foto diaria de lo que dominas, para que el preparador vea tu evolución
+  (E.hist = E.hist || {})[d] = Math.round(diagnostico(true).domExamen * 1000) / 1000;
+  guardar();
+  return ok;
+}
+const ultimo = (id) => { const a = E.intentos[id]; return a && a.length ? a[a.length - 1] : null; };
+function pendientes(hasta = new Date()) {
+  return Object.keys(E.fsrs).filter((id) => Q[id] && corregible(Q[id]) && new Date(E.fsrs[id].due) <= hasta);
+}
+function estadoTema(tid) {
+  const ids = (PT[tid] || []).filter((id) => corregible(Q[id]));
+  let vistas = 0, bien = 0, mal = 0;
+  for (const id of ids) { const u = ultimo(id); if (u) { vistas++; u[2] ? bien++ : mal++; } }
+  return { total: ids.length, vistas, bien, mal };
+}
+// Dominio del examen: suma, tema a tema, del peso del tema por la parte de sus preguntas acertadas la última vez.
+function dominioExamen() {
+  let s = 0; const N = D.preguntas.length;
+  for (const t of D.temas) { const e = estadoTema(t.id); if (e.total) s += ((PT[t.id] || []).length / N) * (e.bien / e.total); }
+  return s;
+}
+function racha() {
+  let n = 0; const d = new Date();
+  if (!E.dias[hoy()]) d.setDate(d.getDate() - 1);
+  while (E.dias[d.toLocaleDateString('sv-SE')]) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+const rankingNum = (t) => parseInt(String(t.guia_datos.ranking || '99'), 10) || 99;
+function ordenPlan() {
+  return D.temas.slice().sort((a, b) => (a.fase || 99) - (b.fase || 99) || a.prioridad - b.prioridad || rankingNum(a) - rankingNum(b));
+}
+function siguienteTema() {
+  const orden = ordenPlan();
+  return orden.find((t) => !(E.vueltas[t.id] || {}).v1) || orden.find((t) => !(E.vueltas[t.id] || {}).v2) || null;
+}
+
+// ================================================================== PREPARADOR
+// El «cerebro»: cruza tu progreso con el análisis de exámenes (peso real de cada tema, prioridades,
+// fases y las cinco reglas del informe). No inventa nada: cada consejo dice de dónde sale.
+const NEXAMEN = 110; // preguntas que puntúan desde 2019: 70 de test + 20 + 20 de supuestos
+const ETQ_TIPO = { plazo: 'plazos', cifra: 'cifras y cuantías', 'mayoría': 'mayorías', 'órgano': 'órganos competentes', 'ofimática': 'ofimática' };
+const FASES = {
+  1: ['Primera vuelta', 'Ver todo el temario una vez, con esquemas propios. Prioridad 1 y 2 a fondo; prioridad 3, lectura.'],
+  2: ['Segunda vuelta + test', 'Repaso con los dosieres de preguntas reales tema a tema. Cuaderno de fallos.'],
+  3: ['Simulacros', 'Convocatorias completas cronometradas. Analizar cada fallo.'],
+  4: ['Repaso final', 'Solo tablas, cifras, plazos y cuaderno de fallos. Nada nuevo.'],
+};
+// Reparto de la semana tipo del «Plan de estudio» (20 h): tema nuevo 8, preguntas del tema 3, repaso 4, informática 3, simulacro 2.
+const SEMANA_TIPO = { tema: 11 / 20, repaso: 4 / 20, ofimatica: 3 / 20, simulacro: 2 / 20 };
+
+function retencion(id, ahora) {
+  const c = tarjeta(id); if (!c) return 0;
+  try { const r = sched().get_retrievability(c, ahora, false); return Number.isFinite(r) ? r : 0; } catch (_) { return 0; }
+}
+// Lo que recuerdas hoy de una pregunta: la probabilidad FSRS de acordarte, y 0 si la última vez la fallaste.
+function recuerdo(id, ahora) { const u = ultimo(id); return u && u[2] ? retencion(id, ahora) : 0; }
+
+function analizarTema(t, ahora) {
+  const ids = (PT[t.id] || []).filter((id) => corregible(Q[id]));
+  let suma = 0, vistas = 0, bien = 0; const flojas = [], resist = [];
+  for (const id of ids) {
+    const u = ultimo(id);
+    if (!u) continue;
+    vistas++; if (u[2]) bien++; else flojas.push(id);
+    suma += recuerdo(id, ahora);
+    if (!u[2] && E.intentos[id].filter((x) => !x[2]).length >= 2) resist.push(id);
+  }
+  const dom = ids.length ? suma / ids.length : 0;
+  const peso = (PT[t.id] || []).length / D.preguntas.length;
+  const acierto = vistas ? bien / vistas : null;
+  const cobertura = ids.length ? vistas / ids.length : 0;
+  const estado = !vistas ? 'nuevo' : vistas >= 5 && acierto < 0.6 ? 'flojo' : dom >= 0.8 && cobertura >= 0.8 ? 'dominado' : 'en marcha';
+  return { t, ids, peso, dom, vistas, bien, acierto, cobertura, estado, enJuego: peso * NEXAMEN * (1 - dom), flojas, resist };
+}
+function faseActual() {
+  const fecha = E.ajustes.fecha ? new Date(E.ajustes.fecha + 'T00:00:00') : null;
+  if (fecha && E.inicio && fecha > new Date(E.inicio)) {
+    const f = (Date.now() - E.inicio) / (fecha - E.inicio);
+    return f < 0.5 ? 1 : f < 0.8 ? 2 : f < 0.95 ? 3 : 4;
+  }
+  const p12 = D.temas.filter((t) => t.prioridad <= 2);
+  return !p12.every((t) => (E.vueltas[t.id] || {}).v1) ? 1 : !p12.every((t) => (E.vueltas[t.id] || {}).v2) ? 2 : 3;
+}
+function intentosDesde(dias) {
+  const lim = Date.now() - dias * 864e5, out = [];
+  for (const [id, a] of Object.entries(E.intentos)) if (Q[id]) for (const x of a) if (x[0] >= lim) out.push([id, x]);
+  return out;
+}
+const tasa = (arr) => (arr.length ? arr.filter(([, x]) => x[2]).length / arr.length : null);
+
+let _diag = null, _diagClave = '';
+function diagnostico(forzar = false) {
+  const nInt = Object.values(E.intentos).reduce((s, a) => s + a.length, 0);
+  const clave = [nInt, E.sims.length, Math.floor(Date.now() / 60000), E.ajustes.fecha, E.ajustes.horas, E.ajustes.dias, JSON.stringify(E.vueltas), JSON.stringify((E.hechos || {})[hoy()] || [])].join('|');
+  if (!forzar && _diag && clave === _diagClave) return _diag;
+  const ahora = new Date();
+  const temas = D.temas.map((t) => analizarTema(t, ahora));
+  const domExamen = temas.reduce((s, x) => s + x.peso * x.dom, 0);
+  const vistos = temas.reduce((s, x) => s + x.vistas, 0);
+  const r30 = intentosDesde(30), r14 = intentosDesde(14);
+  const global30 = tasa(r30);
+  const porTipo = {};
+  for (const tipo of Object.keys(ETQ_TIPO)) { const sub = r30.filter(([id]) => (Q[id].tipos || []).includes(tipo)); porTipo[tipo] = { n: sub.length, acierto: tasa(sub) }; }
+  const test = r30.filter(([id]) => Q[id].parte === 'T'), sup = r30.filter(([id]) => Q[id].parte !== 'T');
+  const cuotaVI = r14.length ? r14.filter(([id]) => Q[id].tema.startsWith('VI.')).length / r14.length : null;
+  const cuotaP3 = r14.length ? r14.filter(([id]) => T[Q[id].tema].prioridad === 3).length / r14.length : null;
+  const repetidas = D.preguntas.filter((q) => q.repetida && corregible(q)).map((q) => q.id);
+  const repDominadas = repetidas.filter((id) => { const u = ultimo(id); return u && u[2]; }).length;
+  const resistentes = temas.flatMap((x) => x.resist);
+  const refuerzo = temas.filter((x) => x.vistas && (x.estado === 'flojo' || x.dom < 0.6)).sort((a, b) => b.enJuego - a.enJuego);
+  const sims = E.sims.slice().sort((a, b) => a.ts - b.ts);
+  const ultSim = sims[sims.length - 1] || null;
+  const hist = Object.entries(E.hist || {}).sort();
+  const hace7 = (() => { const lim = new Date(); lim.setDate(lim.getDate() - 7); const k = lim.toLocaleDateString('sv-SE'); const prev = hist.filter(([d]) => d <= k); return prev.length ? prev[prev.length - 1][1] : null; })();
+  const d = {
+    temas, domExamen, previstas: domExamen * NEXAMEN, vistos, global30, porTipo, test: { n: test.length, acierto: tasa(test) }, sup: { n: sup.length, acierto: tasa(sup) },
+    cuotaVI, cuotaP3, n14: r14.length, repetidas, repDominadas, resistentes, refuerzo, siguiente: siguienteTema(), fase: faseActual(), sims, ultSim, hist, hace7, pend: pendientes().length,
+  };
+  d.consejos = consejos(d);
+  _diag = d; _diagClave = clave;
+  return d;
+}
+
+// Consejos del preparador, de más a menos urgente. nivel 1 = haz esto hoy; 2 = conviene; 3 = para saber.
+function consejos(d) {
+  const c = [];
+  const pc = (x) => fmt(100 * x) + ' %';
+  if (d.pend >= 20) c.push({ nivel: 1, titulo: `Se te están olvidando ${d.pend} preguntas`, texto: 'Repásalas antes que nada: es lo que más rinde por minuto, porque ya las estudiaste y están justo a punto de irse.', fuente: 'Repetición espaciada (FSRS)', accion: ['Repasar', '#/test/plan/repaso'] });
+  else if (d.pend) c.push({ nivel: 2, titulo: `${d.pend} ${d.pend === 1 ? 'pregunta' : 'preguntas'} para repasar hoy`, texto: 'Pocas y rápidas: quítatelas al empezar.', fuente: 'Repetición espaciada (FSRS)', accion: ['Repasar', '#/test/plan/repaso'] });
+  const top = d.refuerzo[0];
+  if (top) c.push({ nivel: 1, titulo: `Refuerza ${top.t.id}: ${top.t.titulo}`, texto: `Aciertas el ${pc(top.acierto)} y vale el ${fmt(100 * top.peso, 1)} % del examen: te juegas unas ${fmt(top.enJuego)} preguntas. ${top.t.prioridad === 1 ? 'Es de prioridad 1: aquí se decide el examen.' : ''}`, fuente: 'Tu progreso × peso del tema en 2018-2025', accion: ['Reforzar', '#/test/plan/refuerzo'] });
+  if (d.n14 >= 30 && d.cuotaVI !== null && d.cuotaVI < 0.1)
+    c.push({ nivel: 1, titulo: 'No abandones informática', texto: `Es el 20,4 % del examen y en dos semanas solo le has dedicado el ${pc(d.cuotaVI)} de tus respuestas. Se domina practicando con el ordenador delante y sus preguntas se repiten.`, fuente: 'Análisis de exámenes · regla 3', accion: ['Practicar ofimática', '#/test/plan/ofimatica'] });
+  for (const [tipo, x] of Object.entries(d.porTipo)) {
+    if (tipo === 'ofimática' || x.n < 15 || x.acierto === null || d.global30 === null) continue;
+    if (x.acierto < d.global30 - 0.1)
+      c.push({ nivel: 2, titulo: `Fallas más en ${ETQ_TIPO[tipo]}`, texto: `Aciertas el ${pc(x.acierto)} de las preguntas de ${ETQ_TIPO[tipo]}, frente al ${pc(d.global30)} del resto. Ahí pone el tribunal las trampas: repásalas en el chuletario y practícalas aparte.`, fuente: 'Análisis de exámenes · regla 4', accion: [`Practicar ${ETQ_TIPO[tipo]}`, `#/test/plan/tipo-${tipo}`] });
+  }
+  if (d.sup.n >= 15 && d.test.n >= 15 && d.sup.acierto < d.test.acierto - 0.1)
+    c.push({ nivel: 2, titulo: 'Los supuestos te cuestan más que el test', texto: `En supuestos aciertas el ${pc(d.sup.acierto)} y en el test el ${pc(d.test.acierto)}. Los supuestos son el 36 % del examen y se juegan en procedimiento, contratos, personal y gasto. Lee primero todas las preguntas del supuesto y luego el caso.`, fuente: 'Análisis de exámenes · apartado 8', accion: ['Hacer un supuesto completo', '#/supuesto'] });
+  else if (d.vistos >= 60 && d.sup.n === 0)
+    c.push({ nivel: 2, titulo: 'Prueba los supuestos prácticos', texto: 'Aún no has hecho ninguna pregunta de supuesto, y son el 36 % del examen.', fuente: 'Análisis de exámenes · apartado 2', accion: ['Hacer un supuesto completo', '#/supuesto'] });
+  if (d.n14 >= 40 && d.cuotaP3 > 0.4) {
+    const p1 = d.temas.filter((x) => x.t.prioridad === 1); const dom1 = p1.reduce((s, x) => s + x.dom, 0) / p1.length;
+    if (dom1 < 0.5) c.push({ nivel: 2, titulo: 'Estás dedicando mucho a la prioridad 3', texto: `El ${pc(d.cuotaP3)} de tus respuestas de estas dos semanas son de temas de prioridad 3 (el 22 % del examen), y los 10 de prioridad 1 (la mitad del examen) solo los dominas al ${pc(dom1)}.`, fuente: 'Plan de estudio', accion: ['Ver el plan', '#/plan'] });
+  }
+  if (d.resistentes.length >= 3) c.push({ nivel: 2, titulo: `${d.resistentes.length} preguntas se te resisten`, texto: 'Las has fallado dos veces o más y la última también. Hazlas con la guía del tema al lado: debajo de cada fallo te digo dónde lo explica.', fuente: 'Tu progreso', accion: ['Atacarlas', '#/test/plan/resistentes'] });
+  const repPend = d.repetidas.length - d.repDominadas;
+  if (d.vistos >= 40 && repPend > 0) c.push({ nivel: 2, titulo: `El tribunal repite: te quedan ${repPend} de ${d.repetidas.length}`, texto: 'Son preguntas que han salido casi idénticas en dos o más convocatorias. Puntos regalados si las llevas trabajadas.', fuente: 'Análisis de exámenes · regla 5', accion: ['Hacerlas', '#/test/plan/repetidas'] });
+  const diasSim = d.ultSim ? (Date.now() - d.ultSim.ts) / 864e5 : null;
+  if ((d.fase >= 2 || d.vistos >= 300) && (diasSim === null || diasSim > 14))
+    c.push({ nivel: d.fase >= 3 ? 1 : 2, titulo: diasSim === null ? 'Toca tu primer simulacro' : `Hace ${Math.floor(diasSim)} días de tu último simulacro`, texto: 'Vale más una convocatoria hecha con cronómetro y corregida a fondo que tres lecturas del tema.', fuente: 'Análisis de exámenes · regla 2', accion: ['Simulacro', '#/simulacro'] });
+  if (d.sims.length >= 2) {
+    const [a, b] = d.sims.slice(-2); const pa = a.neta / a.max, pb = b.neta / b.max;
+    c.push({ nivel: 3, titulo: `Simulacros: ${pb >= pa ? 'subes' : 'bajas'} del ${pc(pa)} al ${pc(pb)}`, texto: pb >= pa ? 'Buen camino. Revisa los fallos del último antes de hacer otro.' : 'Mira en qué temas fallaste en el último y refuérzalos antes de repetir.', fuente: 'Tus simulacros', accion: ['Ver simulacros', '#/simulacro'] });
+  }
+  if (d.hace7 !== null && d.domExamen - d.hace7 >= 0.01) c.push({ nivel: 3, titulo: `Esta semana has subido del ${pc(d.hace7)} al ${pc(d.domExamen)}`, texto: 'Así se aprueba: poco a poco y sin dejar que lo estudiado se olvide.', fuente: 'Tu evolución', accion: ['Ver diagnóstico', '#/preparador'] });
+  if (d.siguiente && d.fase <= 2 && !c.some((x) => x.nivel === 1)) c.push({ nivel: 2, titulo: `Siguiente tema: ${d.siguiente.id} ${d.siguiente.titulo}`, texto: `${(E.vueltas[d.siguiente.id] || {}).v1 ? 'Segunda vuelta: dosier de preguntas reales del tema y cuaderno de fallos.' : 'Primera vuelta: texto legal, guía de examen y esquema; luego sus preguntas reales.'}`, fuente: 'Plan de estudio · prioridades', accion: ['Estudiarlo', `#/tema/${d.siguiente.id}`] });
+  if (!d.vistos) c.unshift({ nivel: 1, titulo: 'Empecemos por lo que más pesa', texto: 'Diez temas son la mitad del examen. El primero es el procedimiento administrativo (III.3), con el 10 % de las preguntas. Lee su guía y haz 20 preguntas reales.', fuente: 'Análisis de exámenes · apartado 4', accion: ['Empezar por III.3', '#/tema/III.3'] });
+  return c.sort((a, b) => a.nivel - b.nivel);
+}
+
+// Plan de hoy: tareas concretas con su tiempo, según la semana tipo del plan y tu situación.
+function planDeHoy(d) {
+  const minDia = Math.round(((+E.ajustes.horas || 20) * 60) / (+E.ajustes.dias || 6));
+  const hechos = (E.hechos || {})[hoy()] || [];
+  const tareas = [];
+  if (d.pend) tareas.push({ clave: 'repaso', titulo: `Repaso: ${Math.min(d.pend, 60)} preguntas`, detalle: 'Las que están a punto de olvidarse', min: Math.round(minDia * SEMANA_TIPO.repaso) });
+  if (d.fase <= 2 && d.siguiente) tareas.push({ clave: 'tema', titulo: `${(E.vueltas[d.siguiente.id] || {}).v1 ? '2.ª vuelta' : 'Tema'}: ${d.siguiente.id} ${d.siguiente.titulo}`, detalle: 'Guía y esquema; luego 20 preguntas reales del tema', min: Math.round(minDia * SEMANA_TIPO.tema), href: `#/tema/${d.siguiente.id}` });
+  if (d.refuerzo[0]) tareas.push({ clave: 'refuerzo', titulo: `Refuerzo: ${d.refuerzo[0].t.id}`, detalle: `Tus fallos y lo que no has visto de ${d.refuerzo[0].t.titulo}`, min: d.pend ? 0 : Math.round(minDia * SEMANA_TIPO.repaso) });
+  tareas.push({ clave: 'ofimatica', titulo: 'Informática: 15 preguntas', detalle: 'Mejor con Word, Excel, Access u Outlook abiertos delante', min: Math.round(minDia * SEMANA_TIPO.ofimatica) });
+  const semanaSim = d.sims.some((s) => Date.now() - s.ts < 7 * 864e5);
+  if (d.fase >= 3 || (!semanaSim && d.vistos >= 150)) tareas.push({ clave: 'simulacro', titulo: d.fase >= 3 ? 'Simulacro completo' : 'Simulacro de la semana', detalle: d.fase >= 3 ? 'Fase de simulacros: una convocatoria con cronómetro' : 'Una convocatoria o una parte, con cronómetro', min: Math.round(minDia * (d.fase >= 3 ? 0.6 : SEMANA_TIPO.simulacro * 6)), href: '#/simulacro' });
+  if (d.fase === 4) tareas.unshift({ clave: 'chuleta', titulo: 'Chuletario: plazos, cifras y mayorías', detalle: 'Repaso final: nada nuevo', min: Math.round(minDia * 0.3), href: '#/chuletario' });
+  tareas.forEach((t) => { t.hecha = hechos.includes(t.clave); });
+  return { minDia, tareas };
+}
+// Preguntas de cada tarea o entrenamiento.
+const porVencer = (a, b) => new Date(E.fsrs[a].due) - new Date(E.fsrs[b].due);
+const noDominada = (id) => { const u = ultimo(id); return !u || !u[2]; };
+function idsPara(clave, d) {
+  if (clave === 'repaso') return pendientes().sort(porVencer).slice(0, 60);
+  if (clave === 'tema') return d.siguiente ? barajar(poolTest('tema:' + d.siguiente.id, 'nuevas').concat(barajar(poolTest('tema:' + d.siguiente.id, 'falladas')))).slice(0, 20) : [];
+  if (clave === 'refuerzo') { const t = d.refuerzo[0]; return t ? barajar([...t.flojas, ...barajar(t.ids.filter((id) => !ultimo(id)))]).slice(0, 15) : []; }
+  if (clave === 'ofimatica') return barajar(poolTest('bVI', 'todas').filter(noDominada)).slice(0, 15);
+  if (clave === 'resistentes') return barajar(d.resistentes).slice(0, 20);
+  if (clave === 'repetidas') return barajar(d.repetidas.filter(noDominada));
+  if (clave === 'supuestos') return barajar(poolTest('supuestos', 'todas').filter(noDominada)).slice(0, 20);
+  if (clave.startsWith('tipo-')) { const tipo = clave.slice(5); return barajar(D.preguntas.filter((q) => corregible(q) && (q.tipos || []).includes(tipo) && noDominada(q.id)).map((q) => q.id)).slice(0, 20); }
+  if (clave === 'inteligente') return entrenamiento(d);
+  return [];
+}
+// Entrenamiento inteligente (20): lo que se olvida + tus puntos flojos que más pesan + lo nuevo que toca.
+function entrenamiento(d) {
+  const usadas = new Set(); const toma = (arr, n) => { const out = []; for (const id of arr) { if (out.length >= n) break; if (!usadas.has(id)) { usadas.add(id); out.push(id); } } return out; };
+  const venc = toma(pendientes().sort(porVencer), 8);
+  const flojas = toma(barajar(d.refuerzo.slice(0, 3).flatMap((x) => x.flojas)), 6);
+  const nuevas = toma(barajar(d.siguiente ? poolTest('tema:' + d.siguiente.id, 'nuevas') : []), 6);
+  let ids = [...venc, ...flojas, ...nuevas];
+  if (ids.length < 20) ids = ids.concat(toma(barajar(poolTest('p1', 'nuevas').concat(poolTest('p2', 'nuevas'))), 20 - ids.length));
+  return barajar(ids);
+}
+// «Dónde lo dice tu material»: párrafos de la guía y el esquema del tema que comparten artículo o palabras clave con la pregunta.
+const VACIAS = new Set('para según sobre entre desde hasta cuando donde cuál cuáles siguiente siguientes respuesta correcta señale indique conforme acuerdo establece dispuesto artículo artículos podrá podrán deberá deberán será serán caso casos través mediante respecto dicho dicha estos estas otras otros todas todos tiene tienen previsto prevista'.split(' '));
+function palabrasClave(t) { return new Set(sinTildes(t).match(/[a-zñ]{6,}/g)?.filter((w) => !VACIAS.has(w)) || []); }
+// Índice de la guía y el esquema de cada tema: párrafos, viñetas y filas de tabla, con sus palabras y artículos.
+const _indices = {};
+const numsArt = (txt) => new Set((txt.match(/art[ií]culos?\s+\d+|arts?\.\s*\d+(\s*(a|y)\s*\d+)?/gi) || []).flatMap((x) => x.match(/\d+/g)));
+function indiceTema(tid) {
+  if (_indices[tid]) return _indices[tid];
+  const trozos = [];
+  for (const [doc, nombre] of [[`guia:${tid}`, 'Guía'], [`esquema:${tid}`, 'Esquema']]) {
+    for (const b of D.documentos[doc] || []) {
+      if (b.t.startsWith('h')) continue;
+      if (b.t === 'table') {
+        if (/^Indicador$/.test(b.rows[0][0])) continue;
+        for (const r of b.rows.slice(1)) trozos.push({ txt: r.join(' · '), nombre });
+      } else {
+        const txt = (b.h || '').replace(/<[^>]+>/g, '').trim();
+        if (txt.length >= 25 && !/^Programa oficial/.test(txt) && !/Código BOE-442, §/.test(txt)) trozos.push({ txt, nombre });
+      }
+    }
+  }
+  const df = {};
+  for (const t of trozos) { t.pal = palabrasClave(t.txt); t.arts = numsArt(t.txt); t.pal.forEach((w) => (df[w] = (df[w] || 0) + 1)); }
+  return (_indices[tid] = { trozos, df, n: trozos.length });
+}
+// Busca en tu guía y esquema del tema los trozos que mejor explican la pregunta: palabras poco comunes
+// en el tema (pesan más cuanto más raras) y el mismo número de artículo.
+function pistasGuia(q) {
+  const ix = indiceTema(q.tema);
+  if (!ix.n) return [];
+  const arts = numsArt(q.enun);
+  const claves = palabrasClave(q.enun + ' ' + q.ops[q.ok]);
+  const cand = [];
+  for (const t of ix.trozos) {
+    let s = 0, comunes = 0;
+    claves.forEach((w) => { if (t.pal.has(w)) { comunes++; s += Math.log((ix.n + 1) / ix.df[w]); } });
+    let art = 0; arts.forEach((a) => { if (t.arts.has(a)) art++; });
+    s += art * 4;
+    if ((comunes >= 2 && s >= 7) || (art && comunes >= 1)) cand.push({ s, txt: t.txt, nombre: t.nombre });
+  }
+  const vistos = new Set();
+  return cand.sort((a, b) => b.s - a.s).filter((c) => !vistos.has(c.txt) && vistos.add(c.txt)).slice(0, 2);
+}
+function marcarHecha(clave) {
+  if (!clave) return; const d = hoy();
+  E.hechos = E.hechos || {}; const l = (E.hechos[d] = E.hechos[d] || []);
+  if (!l.includes(clave)) l.push(clave);
+  for (const k of Object.keys(E.hechos)) if (k < new Date(Date.now() - 30 * 864e5).toLocaleDateString('sv-SE')) delete E.hechos[k];
+  guardar();
+}
+function chipEstado(x) {
+  const m = { nuevo: ['Sin empezar', ''], flojo: ['Flojo', 'mal'], 'en marcha': ['En marcha', 'p2'], dominado: ['Dominado', 'ok'] }[x.estado];
+  return `<span class="chip ${m[1]}">${m[0]}</span>`;
+}
+
+// ------------------------------------------------------------------ navegación
+const NAV = [
+  ['inicio', 'Inicio', '#/'], ['preparador', 'Preparador', '#/preparador'], ['temas', 'Temas', '#/temas'], ['practicar', 'Test', '#/practicar'],
+  ['simulacro', 'Simulacro', '#/simulacro'], ['supuesto', 'Supuestos', '#/supuesto'], ['repaso', 'Repaso', '#/repaso'], ['plan', 'Plan', '#/plan'],
+  ['chuletario', 'Chuletario', '#/chuletario'], ['analisis', 'Análisis', '#/analisis'], ['ajustes', 'Ajustes', '#/ajustes'],
+];
+const PESTANAS = ['inicio', 'temas', 'practicar', 'repaso', 'mas'];
+function pintarNav(actual) {
+  const grupo = { simulacro: 'practicar', plan: 'mas', chuletario: 'mas', analisis: 'mas', ajustes: 'mas', tema: 'temas', test: 'practicar', mas: 'mas', preparador: 'inicio', supuesto: 'practicar' };
+  $('#nav-lateral').innerHTML = NAV.map(([k, n, h], i) =>
+    `${i === 7 ? '<div class="lateral-sep"></div>' : ''}<a class="enlace-lateral" href="${h}" ${(actual === k || (actual === 'tema' && k === 'temas') || (actual === 'test' && k === 'practicar')) ? 'aria-current="page"' : ''}>${icono(k)}<span>${n}</span></a>`).join('');
+  const sel = grupo[actual] || actual;
+  const npend = D ? pendientes().length : 0;
+  $('#nav-pestanas').innerHTML = PESTANAS.map((k) => {
+    const [n, h] = k === 'mas' ? ['Más', '#/mas'] : NAV.find((x) => x[0] === k).slice(1);
+    const ins = k === 'repaso' && npend ? `<span class="insignia chip mal num">${npend > 99 ? '99+' : npend}</span>` : '';
+    return `<a class="pestana" href="${h}" ${sel === k ? 'aria-current="page"' : ''}>${icono(k)}${ins}<span>${n}</span></a>`;
+  }).join('');
+}
+function cabecera(titulo, { atras = null, extra = '' } = {}) {
+  $('#titulo').textContent = titulo;
+  document.title = titulo === 'Sala de Estudio' ? 'Sala de Estudio C1' : `${titulo} · Sala de Estudio C1`;
+  const b = $('#btn-atras'); b.hidden = !atras; b.onclick = atras ? () => (location.hash = atras) : null;
+  $('#cabecera-extra').innerHTML = extra;
+}
+
+let sesion = null;   // test o repaso en curso
+let simu = null;     // simulacro en curso
+let relojId = null;
+
+function ruta() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [vista, ...resto] = h.split('/');
+  return { vista: vista || 'inicio', args: resto.map(decodeURIComponent) };
+}
+function pintar() {
+  if (!D) return;
+  const { vista, args } = ruta();
+  if (vista !== 'simulacro' && relojId) { clearInterval(relojId); relojId = null; }
+  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
+  const f = vistas[vista] || vInicio;
+  pintarNav(vista);
+  const main = $('#main');
+  main.innerHTML = '';
+  f(main, args);
+  if (!pintar.mantenerScroll) window.scrollTo(0, 0);
+  pintar.mantenerScroll = false;
+}
+window.addEventListener('hashchange', pintar);
+window.addEventListener('scroll', () => $('#cabecera').classList.toggle('con-borde', window.scrollY > 4), { passive: true });
+
+// ------------------------------------------------------------------ piezas
+function chipPrioridad(t) {
+  const txt = { 1: 'Prioridad 1', 2: 'Prioridad 2', 3: 'Prioridad 3' }[t.prioridad];
+  return `<span class="chip p${t.prioridad}">${txt}</span>`;
+}
+function pesoTema(tid) { return (PT[tid] || []).length / D.preguntas.length; }
+function filaTema(t) {
+  const e = estadoTema(t.id); const v = E.vueltas[t.id] || {};
+  const n = (PT[t.id] || []).length;
+  return `<a class="fila-tema" href="#/tema/${t.id}">
+    <span class="id">${t.id}</span>
+    <span><span class="t">${t.estrella ? '★ ' : ''}${esc(t.titulo)}</span>
+      <span class="sub">${chipPrioridad(t)}${(() => { const x = diagnostico().temas.find((y) => y.t.id === t.id); return x && x.estado !== 'nuevo' ? chipEstado(x) : ''; })()}<span class="barra-doble" style="width:70px;height:5px" title="${e.bien} acertadas y ${e.mal} falladas de ${e.total}"><i class="a" style="width:${e.total ? (100 * e.bien) / e.total : 0}%"></i><i class="f" style="width:${e.total ? (100 * e.mal) / e.total : 0}%"></i></span>
+      <span class="vueltas" title="1.ª y 2.ª vuelta"><i class="${v.v1 ? 'si' : ''}"></i><i class="${v.v2 ? 'si' : ''}"></i></span></span></span>
+    <span class="peso">${fmt(100 * pesoTema(t.id), 1)} %<small>${n} preg.</small></span></a>`;
+}
+function bloquesDoc(bloques) {
+  let html = '', lista = null;
+  const cerrar = () => { if (lista) { html += `</${lista}>`; lista = null; } };
+  for (const b of bloques || []) {
+    if (b.t === 'li' || b.t === 'ol') {
+      const tipo = b.t === 'li' ? 'ul' : 'ol';
+      if (lista !== tipo) { cerrar(); html += `<${tipo}>`; lista = tipo; }
+      html += `<li>${b.h}</li>`; continue;
+    }
+    cerrar();
+    if (b.t === 'h1') html += `<h2>${b.h}</h2>`;
+    else if (b.t === 'h2') html += `<h2>${b.h}</h2>`;
+    else if (b.t === 'h3') html += `<h3>${b.h}</h3>`;
+    else if (b.t === 'p') html += `<p>${b.h}</p>`;
+    else if (b.t === 'table' && b.rows[0] && b.rows[0][1] === 'Antes') html += comparativaHTML(b.rows);
+    else if (b.t === 'table') html += tablaHTML(b.rows);
+  }
+  cerrar();
+  return `<div class="doc">${html}</div>`;
+}
+function tablaHTML(rows, { tapar = false } = {}) {
+  if (!rows || !rows.length) return '';
+  const [cab, ...cuerpo] = rows;
+  return `<div class="tabla-env"><table><thead><tr>${cab.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${cuerpo.map((r) => `<tr>${r.map((c, i) => `<td${tapar && i === r.length - 1 ? ' class="tapado"' : ''}>${celda(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+// Tabla «Concepto | Antes | Ahora» como lista: se lee bien también en el móvil.
+function comparativaHTML(rows) {
+  const [cab, ...filas] = rows;
+  return `<div class="comparativa">${filas.map(([c, antes, ahora]) => {
+    const igual = /^sin cambio/i.test(ahora) || /sin cambio$/i.test(ahora);
+    const nuevo = antes === '—';
+    return `<div class="comp-fila"><b>${esc(c)}</b>${nuevo ? '<span class="chip aviso">Nuevo</span>' : igual ? '' : `<span class="tachado">${esc(cab[1])}: ${esc(antes)}</span>`}<span class="${igual ? 'suave' : 'cambio'}">${esc(ahora)}</span></div>`;
+  }).join('')}</div>`;
+}
+// Celda con corrección normativa: «texto antiguo\n⟶ Desde el …: dato nuevo».
+function celda(c) {
+  const [antes, nuevo] = String(c).split('\n⟶ ');
+  return nuevo ? `<span class="tachado">${esc(antes)}</span><span class="cambio">${esc(nuevo)}</span>` : esc(c);
+}
+// Cambios de la ley posteriores al material (claves que no empiezan por cifra, p. ej. «R42»).
+const novedadesRecientes = () => Object.entries(D.novedades).filter(([sid]) => !/^\d/.test(sid));
+function seccionNovedad(sid, abierta = false) {
+  const s = D.novedades[sid];
+  if (!s) return '';
+  const reciente = !/^\d/.test(sid);
+  return `<details class="caso${reciente ? ' reciente' : ''}"${abierta ? ' open' : ''}><summary>${reciente ? '<span class="chip aviso">Cambio de ley</span> ' : esc(sid) + ' · '}${esc(s.titulo)}</summary><div class="texto">${bloquesDoc(s.bloques)}</div></details>`;
+}
+function metaPregunta(q) {
+  return `<span class="chip">${q.academia ? 'Academia · no oficial' : q.tema}</span><span>${esc(convNombre(q.conv))} · ${PARTE[q.parte]}${q.reserva ? ' (reserva)' : ''} · n.º ${q.n}</span>` +
+    (q.anulada ? '<span class="chip aviso">Anulada</span>' : '') + (q.exp && q.exp.hoy && q.exp.hoy.motivo === 'ley' ? '<span class="chip aviso">Ley cambiada después del examen</span>' : '') + (q.sin_plantilla ? '<span class="chip aviso">Sin plantilla</span>' : '') + (q.provisional ? '<span class="chip">Plantilla provisional</span>' : '') +
+    (q.avisos && !q.exp ? '<span class="chip aviso">Norma reformada</span>' : '');
+}
+function casoSupuesto(q, abierto = false) {
+  if (q.parte === 'T') return '';
+  const txt = (D.supuestos[q.conv] || {})[q.parte];
+  if (!txt) return '';
+  return `<details class="caso"${q.encadenada || abierto ? ' open' : ''}><summary>Ver el caso del ${PARTE[q.parte]} (${esc(convNombre(q.conv))})</summary><div class="texto"><p>${esc(txt)}</p></div></details>`;
+}
+
+
+// ---------------------------------------------------------------- temario de Daniel Rodríguez
+// Apartado del temario donde cae cada pregunta real (tools/analizar_temario.py).
+let _apartados = null;
+function apartadoDe(qid) {
+  if (!TD) return null;
+  if (!_apartados) { _apartados = {}; for (const [tid, t] of Object.entries(TD.temas)) for (const s of t.secciones || []) for (const id of s.ids) _apartados[id] = { tema: tid, b: s.b, titulo: s.titulo }; }
+  return _apartados[qid] || null;
+}
+function resumenApartados(tid) {
+  const secs = (TD.temas[tid].secciones || []).filter((s) => s.n).sort((a, b) => b.n - a.n);
+  if (!secs.length) return '';
+  const total = secs.reduce((x, s) => x + s.n, 0);
+  return `<div class="tarjeta preparador" style="margin-bottom:14px"><p class="voz">Lo que más cae de este tema</p>
+    <p class="suave peque" style="margin:0 0 8px">Las ${total} preguntas reales de 2018-2025 que tocan este temario, situadas en sus apartados (estimación por contenido).</p>
+    <div class="barras">${secs.slice(0, 6).map((s) => `<a class="barra-fila" href="#/tema/${tid}/temario/${s.b}"><span class="et">${esc(s.titulo)}</span><span class="v">${s.n}</span><span class="barra"><i style="width:${(100 * s.n) / secs[0].n}%"></i></span></a>`).join('')}</div></div>`;
+}
+// El temario con sus apartados marcados: cuántas preguntas reales ha tenido cada uno y botón para practicarlas.
+function temarioHTML(tid) {
+  const t = TD.temas[tid];
+  const secs = {}; for (const s of t.secciones || []) secs[s.b] = s;
+  let html = '', lista = null;
+  const cerrar = () => { if (lista) { html += `</${lista}>`; lista = null; } };
+  const cambio = (b) => (b.cambio ? `<span class="cambio">${esc(b.cambio)}</span>` : '');
+  t.bloques.forEach((b, i) => {
+    if (b.t === 'li' || b.t === 'ol') {
+      const tipo = b.t === 'li' ? 'ul' : 'ol';
+      if (lista !== tipo) { cerrar(); html += `<${tipo}>`; lista = tipo; }
+      html += `<li>${b.h}${cambio(b)}</li>`; return;
+    }
+    cerrar();
+    const sec = secs[i];
+    const marca = sec ? `<span class="marca-ap"><span class="chip ${sec.n >= 5 ? 'mal' : sec.n >= 2 ? 'aviso' : ''}">${sec.n} ${sec.n === 1 ? 'pregunta' : 'preguntas'} de examen</span><button class="boton peque" data-ap="${tid}|${i}">Practicarlas</button></span>` : '';
+    if (b.t === 'h1' || b.t === 'h2') html += `<h2 id="ap-${i}">${b.h}</h2>${marca}`;
+    else if (b.t === 'h3') html += `<h3 id="ap-${i}">${b.h}</h3>${marca}${cambio(b)}`;
+    else if (b.t === 'p') html += `<p>${b.h}${cambio(b)}</p>`;
+    else if (b.t === 'table') html += tablaHTML(b.rows);
+  });
+  cerrar();
+  return `<div class="doc temario">${html}</div>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ap]');
+  if (!b || !TD) return;
+  const [tid, i] = b.dataset.ap.split('|');
+  const sec = (TD.temas[tid].secciones || []).find((s) => String(s.b) === i);
+  const ids = (sec ? sec.ids : []).filter((id) => Q[id] && corregible(Q[id]));
+  if (!ids.length) { aviso('Las preguntas de este apartado no se pueden corregir (anuladas)'); return; }
+  sesion = { modo: 'test', ids: barajar(ids), i: 0, resp: {}, volver: `#/tema/${tid}/temario/${i}`, titulo: `Apartado de ${tid}` };
+  location.hash = '#/test/sesion';
+});
+
+// ------------------------------------------------------------------ vistas
+function vInicio(main) {
+  cabecera('Sala de Estudio');
+  const d = diagnostico();
+  const plan = planDeHoy(d);
+  const totalCorr = D.preguntas.filter(corregible).length;
+  const d7 = []; for (let i = 0; i < 7; i++) { const x = new Date(); x.setDate(x.getDate() - i); d7.push(x.toLocaleDateString('sv-SE')); }
+  const semana = d7.reduce((s, k) => s + (E.dias[k] || 0), 0);
+  const fecha = E.ajustes.fecha ? new Date(E.ajustes.fecha + 'T00:00:00') : null;
+  const dias = fecha ? Math.ceil((fecha - new Date()) / 864e5) : null;
+  const cambios = novedadesRecientes().filter(([sid]) => !(E.vistos || {})[sid]);
+  const [c1, ...resto] = d.consejos;
+  const hechas = plan.tareas.filter((t) => t.hecha).length;
+  main.innerHTML = `
+    <p class="suave" style="margin-top:4px">${saludo()}${fecha && dias >= 0 ? ` Quedan <b>${dias}</b> días para el examen.` : ''} Fase: <b>${FASES[d.fase][0].toLowerCase()}</b>.</p>
+    ${cambios.map(([sid, s]) => `<div class="tarjeta nota-cambio"><p style="margin:0 0 6px"><span class="chip aviso">Cambio de ley · ${esc(new Date(s.fecha + 'T00:00:00').toLocaleDateString('es-ES'))}</span></p><p style="margin:0 0 10px"><b>${esc(s.titulo)}</b>. Afecta a ${s.temas.map((t) => `<a href="#/tema/${t}">${t}</a>`).join(', ')}.</p><div class="botones"><a class="boton peque primario" href="#/tema/${s.temas[0]}">Ver qué cambia</a><button class="boton peque" data-visto="${esc(sid)}">Entendido</button></div></div>`).join('')}
+    ${c1 ? `<div class="tarjeta preparador">
+      <p class="voz">Tu preparador</p>
+      <h3>${esc(c1.titulo)}</h3>
+      <p>${esc(c1.texto)}</p>
+      <div class="botones"><a class="boton primario" href="${c1.accion[1]}">${esc(c1.accion[0])}</a><a class="boton" href="#/preparador">Diagnóstico completo</a></div>
+      ${resto.length ? `<ul class="otros-consejos">${resto.slice(0, 3).map((x) => `<li><a href="${x.accion[1]}"><b>${esc(x.titulo)}</b></a></li>`).join('')}</ul>` : ''}
+    </div>` : ''}
+    <div class="seccion"><h2>Tu plan de hoy</h2><span class="mas num">${hechas}/${plan.tareas.length} · ≈ ${fmt(plan.minDia)} min</span></div>
+    <div class="lista">${plan.tareas.map((t) => `<a class="fila-tema tarea ${t.hecha ? 'hecha' : ''}" href="${t.href || `#/test/plan/${t.clave}`}" style="grid-template-columns:28px 1fr auto"><span class="check" aria-hidden="true">${t.hecha ? '✓' : ''}</span><span><span class="t">${esc(t.titulo)}</span><span class="sub">${esc(t.detalle)}</span></span><span class="peso num">${t.min ? `${t.min}<small>min</small>` : ''}</span></a>`).join('')}</div>
+    <a class="boton primario ancho" href="#/test/plan/inteligente" style="margin-top:12px">Entrenamiento inteligente · 20 preguntas</a>
+    <p class="suave peque" style="margin-top:6px">Mezcla lo que se te olvida, tus puntos flojos que más pesan y lo nuevo que toca. El tiempo sale de la semana tipo del plan aplicada a tus ${E.ajustes.horas || 20} h en ${E.ajustes.dias || 6} días.</p>
+    <div class="seccion"><h2>Cómo vas</h2><a class="mas" href="#/preparador">Diagnóstico</a></div>
+    <div class="rejilla cifras">
+      <div class="cifra"><b class="num">${fmt(100 * d.domExamen, 1)} %</b><span>del examen dominado${d.hace7 !== null ? ` · ${d.domExamen >= d.hace7 ? '+' : '−'}${fmt(Math.abs(100 * (d.domExamen - d.hace7)), 1)} en 7 días` : ''}</span></div>
+      <div class="cifra"><b class="num">${fmt(d.previstas)}</b><span>de ${NEXAMEN} preguntas que hoy sabrías</span></div>
+      <div class="cifra"><b class="num">${fmt(d.vistos)}</b><span>de ${fmt(totalCorr)} preguntas vistas</span></div>
+      <div class="cifra"><b class="num">${racha()}</b><span>${racha() === 1 ? 'día' : 'días'} de racha · ${fmt(semana)} respuestas esta semana</span></div>
+    </div>
+    <div class="seccion"><h2>Dónde te juegas más preguntas</h2><a class="mas" href="#/temas">Los 45 temas</a></div>
+    <div class="lista">${d.temas.slice().sort((a, b) => b.enJuego - a.enJuego).slice(0, 5).map((x) => filaTema(x.t)).join('')}</div>`;
+  $$('[data-visto]', main).forEach((b) => (b.onclick = () => { (E.vistos = E.vistos || {})[b.dataset.visto] = Date.now(); guardar(); pintar(); }));
+}
+
+function vPreparador(main) {
+  cabecera('Preparador');
+  const d = diagnostico();
+  const pc = (x, dec = 0) => (x === null || x === undefined ? '—' : fmt(100 * x, dec) + ' %');
+  const porBloque = D.bloques.map((b) => {
+    const xs = d.temas.filter((x) => x.t.bloque === b.id);
+    const peso = xs.reduce((s, x) => s + x.peso, 0);
+    return { b, peso, dom: peso ? xs.reduce((s, x) => s + x.peso * x.dom, 0) / peso : 0 };
+  });
+  const juego = d.temas.slice().sort((a, b) => b.enJuego - a.enJuego).slice(0, 8);
+  const hist = d.hist.slice(-30);
+  const spark = hist.length >= 2 ? (() => {
+    const W = 300, H = 60, max = Math.max(0.05, ...hist.map(([, v]) => v));
+    const pts = hist.map(([, v], i) => `${((i / (hist.length - 1)) * W).toFixed(1)},${(H - (v / max) * (H - 6) - 3).toFixed(1)}`).join(' ');
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Evolución del dominio en los últimos ${hist.length} días con estudio"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+  })() : '<p class="suave peque" style="margin:0">La curva aparece cuando estudies dos días distintos.</p>';
+  const tipos = Object.entries(d.porTipo).filter(([, x]) => x.n >= 5);
+  main.innerHTML = `
+    <div class="tarjeta preparador">
+      <p class="voz">Fase ${d.fase} de 4 · ${esc(FASES[d.fase][0])}</p>
+      <p style="margin:0">${esc(FASES[d.fase][1])}</p>
+      <p class="suave peque" style="margin:8px 0 0">${E.ajustes.fecha ? 'Calculada con tu fecha de examen.' : 'Sin fecha de examen: la fase sale de las vueltas que has marcado a los temas de prioridad 1 y 2. Con fecha (en Ajustes) se reparte por calendario.'}</p>
+    </div>
+    <div class="rejilla cifras" style="margin-top:12px">
+      <div class="cifra"><b class="num">${pc(d.domExamen, 1)}</b><span>del examen dominado hoy</span></div>
+      <div class="cifra"><b class="num">${fmt(d.previstas)}/${NEXAMEN}</b><span>preguntas que hoy sabrías</span></div>
+      <div class="cifra"><b class="num">${pc(d.global30)}</b><span>de aciertos en 30 días</span></div>
+      <div class="cifra"><b class="num">${d.ultSim ? pc(d.ultSim.neta / d.ultSim.max) : '—'}</b><span>último simulacro (neta)</span></div>
+    </div>
+    <p class="suave peque" style="margin-top:8px">«Dominado» no es lo que acertaste alguna vez, sino lo que hoy recordarías: cada pregunta cuenta según la probabilidad de acordarte (FSRS) y vale 0 si la última vez la fallaste. Cada tema pesa lo que pesó en los exámenes de 2018 a 2025. No incluye lo que acertarías por descarte.</p>
+    <div class="seccion"><h2>Evolución</h2></div>
+    <div class="tarjeta">${spark}</div>
+    <div class="seccion"><h2>Qué hacer, por orden</h2></div>
+    ${d.consejos.length ? d.consejos.map((c) => `<div class="tarjeta consejo n${c.nivel}"><h3>${esc(c.titulo)}</h3><p>${esc(c.texto)}</p><div class="botones" style="align-items:center"><a class="boton peque ${c.nivel === 1 ? 'primario' : ''}" href="${c.accion[1]}">${esc(c.accion[0])}</a><span class="suave peque">Fuente: ${esc(c.fuente)}</span></div></div>`).join('') : '<p class="vacio">Nada urgente. Sigue con tu plan de hoy.</p>'}
+    <div class="seccion"><h2>Por bloque: dominio frente a peso</h2></div>
+    <div class="tarjeta"><div class="barras">${porBloque.map(({ b, peso, dom }) => `<div class="barra-fila"><span class="et"><b>${b.id}</b> ${esc(b.nombre)} <span class="suave peque">· ${fmt(100 * peso, 1)} % del examen</span></span><span class="v">${pc(dom)}</span><span class="barra ok"><i style="width:${100 * dom}%"></i></span></div>`).join('')}</div></div>
+    <div class="seccion"><h2>Dónde te juegas más preguntas</h2></div>
+    <p class="suave peque">Preguntas del examen (de ${NEXAMEN}) que aún no tienes aseguradas en cada tema: su peso por lo que te falta por dominar.</p>
+    <div class="lista">${juego.map((x) => `<a class="fila-tema" href="#/tema/${x.t.id}"><span class="id">${x.t.id}</span><span><span class="t">${esc(x.t.titulo)}</span><span class="sub">${chipEstado(x)}<span>${x.vistas ? `aciertas ${pc(x.acierto)} · dominas ${pc(x.dom)}` : 'sin empezar'}</span></span></span><span class="peso num">${fmt(x.enJuego, 1)}<small>en juego</small></span></a>`).join('')}</div>
+    <div class="seccion"><h2>Los 45 temas</h2></div>
+    <div class="mapa-temas">${d.temas.map((x) => `<a href="#/tema/${x.t.id}" class="mt ${x.estado.replace(' ', '-')}" title="${esc(x.t.titulo)}">${x.t.id}</a>`).join('')}</div>
+    <p class="suave peque leyenda"><span class="mt nuevo">·</span> sin empezar <span class="mt flojo">·</span> flojo (menos del 60 % de aciertos) <span class="mt en-marcha">·</span> en marcha <span class="mt dominado">·</span> dominado</p>
+    ${tipos.length ? `<div class="seccion"><h2>Por tipo de pregunta (30 días)</h2></div>
+    <div class="tarjeta"><div class="barras">${tipos.map(([k, x]) => `<a class="barra-fila" href="#/test/plan/tipo-${k}"><span class="et">${esc(ETQ_TIPO[k])} <span class="suave peque">· ${x.n} respuestas</span></span><span class="v">${pc(x.acierto)}</span><span class="barra ${x.acierto >= (d.global30 || 0) ? 'ok' : ''}"><i style="width:${100 * (x.acierto || 0)}%"></i></span></a>`).join('')}</div>
+    <p class="suave peque" style="margin:10px 0 0">Media de todas: ${pc(d.global30)}. Toca un tipo para practicarlo.</p></div>` : ''}
+    <div class="rejilla dos" style="margin-top:12px">
+      <div class="tarjeta"><h3>Test y supuestos</h3><p style="margin:0">Test: <b>${pc(d.test.acierto)}</b> (${d.test.n}) · Supuestos: <b>${pc(d.sup.acierto)}</b> (${d.sup.n})</p><p class="suave peque" style="margin:6px 0 0">Los supuestos son el 36 % del examen.</p></div>
+      <div class="tarjeta"><h3>Preguntas que el tribunal repite</h3><p style="margin:0"><b>${d.repDominadas}</b> de ${d.repetidas.length} dominadas</p><a class="boton peque" href="#/test/plan/repetidas" style="margin-top:8px">Practicarlas</a></div>
+      <div class="tarjeta"><h3>Se te resisten</h3><p style="margin:0"><b>${d.resistentes.length}</b> preguntas falladas dos veces o más</p>${d.resistentes.length ? '<a class="boton peque" href="#/test/plan/resistentes" style="margin-top:8px">Atacarlas</a>' : ''}</div>
+      <div class="tarjeta"><h3>Informática</h3><p style="margin:0">${d.cuotaVI === null ? 'Sin datos de las dos últimas semanas.' : `Le dedicas el <b>${pc(d.cuotaVI)}</b> de tus respuestas; pesa el 20,4 %.`}</p><a class="boton peque" href="#/test/plan/ofimatica" style="margin-top:8px">Practicar</a></div>
+    </div>`;
+}
+function saludo() {
+  const h = new Date().getHours();
+  return h < 7 ? 'Buenas noches.' : h < 14 ? 'Buenos días.' : h < 21 ? 'Buenas tardes.' : 'Buenas noches.';
+}
+
+function vMas(main) {
+  cabecera('Más');
+  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
+    .map(([k, n, s]) => `<a class="fila-tema" href="#/${k}" style="grid-template-columns:34px 1fr auto"><span class="pestana" style="padding:0;color:var(--accent)">${icono(k)}</span><span><span class="t">${n}</span><span class="sub">${s}</span></span><span class="suave">›</span></a>`).join('')}</div>`;
+}
+
+function vTemas(main) {
+  cabecera('Temas');
+  const filtro = vTemas.filtro || 'fases';
+  const lista = (b) => D.temas.filter((t) => t.bloque === b && (filtro === 'todos' || String(t.prioridad) === filtro));
+  const fases = [...new Set(D.temas.map((t) => t.fase).filter(Boolean))].sort((a, b) => a - b);
+  main.innerHTML = `
+    <div class="opciones-fila" role="group" aria-label="Ordenar o filtrar">
+      ${[['fases', 'Por fases (temario)'], ['todos', 'Por bloques'], ['1', 'Prioridad 1'], ['2', 'Prioridad 2'], ['3', 'Prioridad 3']].map(([k, n]) => `<button class="chip" data-f="${k}" aria-pressed="${filtro === k}">${n}</button>`).join('')}
+    </div>
+    ${filtro === 'fases' ? `<p class="suave peque" style="margin:10px 0 0">El orden de estudio del temario de Daniel Rodríguez, en 10 fases. ★ = tema estrella.</p>` + fases.map((f) => `<div class="cab-bloque"><h2>Fase ${f}</h2><span class="num">${pct(D.temas.filter((t) => t.fase === f).reduce((s, t) => s + (PT[t.id] || []).length, 0), D.preguntas.length, 1)} del examen</span></div><div class="lista">${ordenPlan().filter((t) => t.fase === f).map(filaTema).join('')}</div>`).join('') : D.bloques.map((b) => {
+      const ts = lista(b.id); if (!ts.length) return '';
+      const n = D.preguntas.filter((q) => q.tema.split('.')[0] === b.id).length;
+      return `<div class="cab-bloque"><h2>Bloque ${b.id} · ${esc(b.nombre)}</h2><span class="num">${pct(n, D.preguntas.length, 1)}</span></div><div class="lista">${ts.map(filaTema).join('')}</div>`;
+    }).join('')}
+    <p class="suave peque" style="margin-top:14px">El porcentaje es el peso del tema en las 1.115 preguntas de las 9 convocatorias de 2018 a 2025. La barra: verde, acertadas; rojo, falladas (último intento). Los dos puntos: 1.ª y 2.ª vuelta.</p>`;
+  $$('[data-f]', main).forEach((b) => (b.onclick = () => { vTemas.filtro = b.dataset.f; pintar(); }));
+}
+
+function vTema(main, [tid, pest, ancla]) {
+  const t = T[tid];
+  if (!t) { location.hash = '#/temas'; return; }
+  pest = pest || 'temario';
+  cabecera(`Tema ${t.id}`, { atras: '#/temas' });
+  const ids = PT[tid] || [];
+  const e = estadoTema(tid);
+  const v = E.vueltas[tid] || {};
+  const g = t.guia_datos;
+  const porConv = D.convocatorias.map((c) => [c.id, ids.filter((id) => Q[id].conv === c.id).length]);
+  const maxConv = Math.max(1, ...porConv.map((x) => x[1]));
+  const arts = {}; ids.forEach((id) => (Q[id].arts || []).forEach((a) => (arts[a] = (arts[a] || 0) + 1)));
+  const topArts = Object.entries(arts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const secs = Object.entries(D.novedades).filter(([sid, s]) => /^\d/.test(sid) && s.temas.includes(tid)).map(([sid]) => sid);
+  const recientes = novedadesRecientes().filter(([, s]) => s.temas.includes(tid)).map(([sid]) => sid);
+  // Aviso de cambio de ley arriba del todo en Resumen, Guía y Esquema: el material del ECAP es anterior.
+  const avisoReciente = recientes.length ? `<div class="nota-aviso" style="margin:0 0 10px"><b>Este tema ha cambiado por ley después de tu material.</b> Lo que digan la guía y el esquema sobre estos puntos está superado: manda lo de abajo.</div>${recientes.map((sid) => seccionNovedad(sid, pest === 'resumen')).join('')}` : '';
+  const enSup = ids.filter((id) => Q[id].parte !== 'T').length;
+  let cuerpo = '';
+  if (pest === 'resumen') {
+    cuerpo = `
+      ${avisoReciente}
+      ${t.programa ? `<p class="suave"><b>Programa oficial:</b> ${esc(t.programa)}</p>` : ''}
+      <div class="rejilla cifras">
+        <div class="cifra"><b class="num">${ids.length}</b><span>preguntas en 9 convocatorias</span></div>
+        <div class="cifra"><b class="num">${fmt(100 * pesoTema(tid), 1)} %</b><span>del examen · ${esc(g.ranking || '—')}</span></div>
+        <div class="cifra"><b class="num">${enSup}</b><span>en supuestos prácticos</span></div>
+        <div class="cifra"><b class="num">${e.vistas ? pct(e.bien, e.vistas) : '—'}</b><span>tus aciertos (${e.vistas}/${e.total} vistas)</span></div>
+      </div>
+      <p style="margin-top:12px">${chipPrioridad(t)} <span class="suave">${esc(t.nivel_txt || '')}</span></p>
+      <div class="tarjeta" style="margin-top:12px">
+        <h3>Practicar este tema</h3>
+        <div class="botones">
+          <a class="boton primario" href="#/test/tema/${tid}/10">10 preguntas</a>
+          <a class="boton" href="#/test/tema/${tid}/todas">Todas (${e.total})</a>
+          <a class="boton" href="#/test/tema/${tid}/nuevas">Sin ver (${e.total - e.vistas})</a>
+          <a class="boton" href="#/test/tema/${tid}/falladas" ${e.mal ? '' : 'aria-disabled="true"'}>Falladas (${e.mal})</a>
+        </div>
+        <div class="botones" style="margin-top:12px">
+          <button class="chip" id="v1" aria-pressed="${!!v.v1}">1.ª vuelta hecha</button>
+          <button class="chip" id="v2" aria-pressed="${!!v.v2}">2.ª vuelta hecha</button>
+        </div>
+      </div>
+      ${secs.length ? `<div class="seccion"><h2>Ojo: preceptos reformados</h2></div><p class="suave peque">Según «Novedades normativas y huecos del temario»: lo que ha cambiado respecto de los manuales antiguos.</p>${secs.map(seccionNovedad).join('')}` : ''}
+      <div class="seccion"><h2>Preguntas por convocatoria</h2></div>
+      <div class="tarjeta"><div class="barras">${porConv.map(([c, n]) => `<div class="barra-fila"><span class="et">${esc(convNombre(c))}</span><span class="v">${n}</span><span class="barra"><i style="width:${(100 * n) / maxConv}%"></i></span></div>`).join('')}</div></div>
+      ${topArts.length ? `<div class="seccion"><h2>Artículos que más caen</h2></div><div class="tarjeta"><div class="barras">${topArts.map(([a, n]) => `<div class="barra-fila"><span class="et">${esc(a)}</span><span class="v">${n}</span><span class="barra"><i style="width:${(100 * n) / topArts[0][1]}%"></i></span></div>`).join('')}</div><p class="suave peque" style="margin:10px 0 0">Artículos citados expresamente en el enunciado.</p></div>` : ''}`;
+  } else if (pest === 'temario') {
+    if (!TD) { cuerpo = '<p class="vacio">Cargando el temario…</p>'; cargarTemario().then(() => { if (ruta().vista === 'tema') { pintar.mantenerScroll = true; pintar(); } }); }
+    else if (!TD.temas[tid]) cuerpo = '<p class="vacio">Este tema no está en el temario de Daniel Rodríguez.</p>';
+    else {
+      cuerpo = `${avisoReciente}${resumenApartados(tid)}<p class="suave peque">Temario de Daniel Rodríguez Oposiciones · fase ${TD.temas[tid].fase} de 10${TD.temas[tid].estrella ? ' · tema estrella' : ''}. Lo que haya cambiado por ley después de su edición va corregido en amarillo.</p>${temarioHTML(tid)}`;
+      if (ancla) setTimeout(() => { const el = document.getElementById(`ap-${ancla}`); if (el) { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); } }, 30);
+    }
+  } else if (pest === 'guia') cuerpo = avisoReciente + bloquesDoc(D.documentos[`guia:${tid}`]);
+  else if (pest === 'esquema') cuerpo = avisoReciente + bloquesDoc(D.documentos[`esquema:${tid}`]);
+  else if (pest === 'preguntas') {
+    cuerpo = `<p class="suave peque">Las ${ids.length} preguntas reales de este tema, de la más reciente a la más antigua. Toca una para ver la respuesta oficial.</p>
+      <div class="lista">${ids.slice().sort((a, b) => Q[b].conv.localeCompare(Q[a].conv)).map((id) => {
+        const q = Q[id]; const u = ultimo(id);
+        return `<details class="caso" style="border:0;border-top:1px solid var(--line);border-radius:0;margin:0"><summary style="color:var(--ink);font-weight:500">${u ? (u[2] ? '<span class="chip ok">✓</span> ' : '<span class="chip mal">✗</span> ') : ''}${esc(q.enun.length > 150 ? q.enun.slice(0, 150) + '…' : q.enun)}<br><span class="suave peque">${esc(convNombre(q.conv))} · ${PARTE[q.parte]}${q.reserva ? ' (reserva)' : ''} · n.º ${q.n}</span></summary>
+          <div class="texto">${q.enun.length > 150 ? `<p>${esc(q.enun)}</p>` : ''}<ol class="ops" style="gap:6px">${q.ops.map((o, i) => `<li class="op ${esBuena(q, i) ? 'bien' : ''}" style="cursor:default"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></li>`).join('')}</ol>
+          ${q.anulada ? '<p class="nota-aviso"><b>Anulada</b> por el tribunal en la plantilla definitiva.</p>' : ''}${q.sin_plantilla ? '<p class="nota-aviso"><b>Sin plantilla:</b> no hay plantilla oficial de esta convocatoria entre tus archivos.</p>' : ''}${q.exp ? explicacionHTML(q) : ''}</div></details>`;
+      }).join('')}</div>`;
+  }
+  main.innerHTML = `
+    <h2 style="font-size:1.35rem;margin:6px 0 4px">${esc(t.titulo)}</h2>
+    <p class="suave peque">Bloque ${t.bloque} · ${esc(D.bloques.find((b) => b.id === t.bloque).nombre)}</p>
+    ${TD && TD.temas[tid] && TD.temas[tid].estrella ? '<p style="margin:0 0 6px"><span class="chip aviso">★ Tema estrella de Daniel Rodríguez</span></p>' : ''}
+    <div class="segmentos" role="tablist">${[['temario', 'Temario'], ['resumen', 'Resumen'], ['guia', 'Guía'], ['esquema', 'Esquema'], ['preguntas', 'Preguntas']].map(([k, n]) => `<button role="tab" aria-selected="${pest === k}" data-p="${k}">${n}</button>`).join('')}</div>
+    ${cuerpo}`;
+  $$('[data-p]', main).forEach((b) => (b.onclick = () => history.replaceState(null, '', `#/tema/${tid}/${b.dataset.p}`) || pintar()));
+  const vuelta = (k) => () => { const x = (E.vueltas[tid] = E.vueltas[tid] || {}); x[k] = x[k] ? null : Date.now(); guardar(); pintar.mantenerScroll = true; pintar(); };
+  if ($('#v1', main)) { $('#v1', main).onclick = vuelta('v1'); $('#v2', main).onclick = vuelta('v2'); }
+}
+
+// ----------------------------------------------------------------- test
+function vPracticar(main) {
+  cabecera('Test');
+  const c = vPracticar.conf || (vPracticar.conf = { ambito: 'p1', n: '20', filtro: 'todas' });
+  const ambitos = [['todo', 'Todo el temario'], ['p1', 'Prioridad 1'], ['p2', 'Prioridad 2'], ['p3', 'Prioridad 3'], ...D.bloques.map((b) => ['b' + b.id, `Bloque ${b.id}`]), ['supuestos', 'Solo supuestos'], ['repetidas', 'Con aviso de norma reformada']];
+  const pool = poolTest(c.ambito, c.filtro);
+  main.innerHTML = `
+    <div class="tarjeta">
+      <div class="campo"><span class="etq">Qué entra</span><div class="opciones-fila">${ambitos.map(([k, n]) => `<button class="chip" data-a="${k}" aria-pressed="${c.ambito === k}">${n}</button>`).join('')}</div></div>
+      <div class="campo"><span class="etq">Qué preguntas</span><div class="opciones-fila">${[['todas', 'Todas'], ['nuevas', 'Sin ver'], ['falladas', 'Falladas']].map(([k, n]) => `<button class="chip" data-fi="${k}" aria-pressed="${c.filtro === k}">${n}</button>`).join('')}</div></div>
+      <div class="campo"><span class="etq">Cuántas</span><div class="opciones-fila">${['10', '20', '40', '70'].map((k) => `<button class="chip" data-n="${k}" aria-pressed="${c.n === k}">${k}</button>`).join('')}</div></div>
+      <p class="suave peque">${fmt(pool.length)} preguntas disponibles. Corrección al momento. Las anuladas no entran. Todas se corrigen con la plantilla definitiva del tribunal.</p>
+      <a class="boton primario ancho" href="#/test/libre" ${pool.length ? '' : 'aria-disabled="true"'}>Empezar</a>
+    </div>
+    <div class="seccion"><h2>Por tema</h2><a class="mas" href="#/temas">Ver todos</a></div>
+    <div class="lista">${ordenPlan().slice(0, 10).map(filaTema).join('')}</div>
+    <div class="seccion"><h2>Simulacro</h2></div>
+    <div class="rejilla dos"><div class="tarjeta"><h3>Simulacro</h3><p class="suave">Una convocatoria entera con cronómetro y la nota calculada como en el examen.</p><a class="boton" href="#/simulacro">Preparar un simulacro</a></div>
+    <div class="tarjeta"><h3>Supuesto completo</h3><p class="suave">Uno de los 18 casos reales, entero: lees el caso y respondes sus 20 preguntas en orden.</p><a class="boton" href="#/supuesto">Elegir un supuesto</a></div></div>`;
+  $$('[data-a]', main).forEach((b) => (b.onclick = () => { c.ambito = b.dataset.a; pintar.mantenerScroll = true; pintar(); }));
+  $$('[data-fi]', main).forEach((b) => (b.onclick = () => { c.filtro = b.dataset.fi; pintar.mantenerScroll = true; pintar(); }));
+  $$('[data-n]', main).forEach((b) => (b.onclick = () => { c.n = b.dataset.n; pintar.mantenerScroll = true; pintar(); }));
+}
+function poolTest(ambito, filtro) {
+  let ids = D.preguntas.filter(corregible).map((q) => q.id);
+  if (/^p\d$/.test(ambito)) ids = ids.filter((id) => T[Q[id].tema].prioridad === +ambito[1]);
+  else if (ambito.startsWith('b')) ids = ids.filter((id) => Q[id].tema.split('.')[0] === ambito.slice(1));
+  else if (ambito === 'supuestos') ids = ids.filter((id) => Q[id].parte !== 'T');
+  else if (ambito === 'repetidas') ids = ids.filter((id) => Q[id].avisos);
+  else if (ambito.startsWith('tema:')) ids = ids.filter((id) => Q[id].tema === ambito.slice(5));
+  if (filtro === 'nuevas') ids = ids.filter((id) => !ultimo(id));
+  if (filtro === 'falladas') ids = ids.filter((id) => { const u = ultimo(id); return u && !u[2]; });
+  return ids;
+}
+function vTest(main, args) {
+  // #/test/libre · #/test/tema/III.3/10|todas|nuevas|falladas · #/test/sesion (en curso)
+  if (args[0] === 'libre') {
+    const c = vPracticar.conf || { ambito: 'p1', n: '20', filtro: 'todas' };
+    const ids = barajar(poolTest(c.ambito, c.filtro)).slice(0, +c.n);
+    if (!ids.length) { location.hash = '#/practicar'; return; }
+    sesion = { modo: 'test', ids, i: 0, resp: {}, volver: '#/practicar', titulo: 'Test' };
+    history.replaceState(null, '', '#/test/sesion'); return pintar();
+  }
+  if (args[0] === 'tema') {
+    const tid = args[1], k = args[2] || '10';
+    const filtro = ['nuevas', 'falladas'].includes(k) ? k : 'todas';
+    let ids = barajar(poolTest('tema:' + tid, filtro));
+    if (k === '10') ids = ids.slice(0, 10);
+    if (!ids.length) { aviso(k === 'falladas' ? 'No tienes falladas en este tema' : 'No quedan preguntas sin ver'); history.replaceState(null, '', `#/tema/${tid}`); return pintar(); }
+    sesion = { modo: 'test', ids, i: 0, resp: {}, volver: `#/tema/${tid}`, titulo: `Test ${tid}` };
+    history.replaceState(null, '', '#/test/sesion'); return pintar();
+  }
+  if (args[0] === 'plan') {
+    // tareas del preparador: repaso, tema, refuerzo, ofimatica, resistentes, repetidas, supuestos, tipo-…, inteligente
+    const clave = args[1] || 'inteligente';
+    const ids = idsPara(clave, diagnostico());
+    const titulos = { repaso: 'Repaso', tema: 'Tema del plan', refuerzo: 'Refuerzo', ofimatica: 'Informática', resistentes: 'Se te resisten', repetidas: 'Repetidas del tribunal', supuestos: 'Supuestos', inteligente: 'Entrenamiento inteligente' };
+    if (!ids.length) { aviso('No hay preguntas pendientes para eso ahora mismo'); history.replaceState(null, '', '#/'); return pintar(); }
+    sesion = { modo: clave === 'repaso' ? 'repaso' : 'test', ids, i: 0, resp: {}, volver: '#/', titulo: titulos[clave] || `Practicar ${ETQ_TIPO[clave.slice(5)] || ''}`, clave };
+    history.replaceState(null, '', '#/test/sesion'); return pintar();
+  }
+  if (!sesion) { location.hash = '#/practicar'; return; }
+  pintarPregunta(main);
+}
+function pintarPregunta(main) {
+  const s = sesion;
+  if (s.i >= s.ids.length) return pintarFinSesion(main);
+  const id = s.ids[s.i], q = Q[id], r = s.resp[id];
+  cabecera(s.titulo, { atras: s.volver, extra: `<span class="num">${s.i + 1}/${s.ids.length}</span>` });
+  const hechas = Object.keys(s.resp).length;
+  const bien = Object.values(s.resp).filter((x) => x.ok).length;
+  main.innerHTML = `
+    <div class="progreso-test"><span class="barra"><i style="width:${(100 * s.i) / s.ids.length}%"></i></span><span class="num">${hechas ? `${bien}/${hechas} bien` : ''}</span></div>
+    <div class="q">
+      <div class="q-meta">${metaPregunta(q)}</div>
+      ${casoSupuesto(q)}
+      ${q.encadenada ? '<p class="suave peque">Pregunta encadenada: se apoya en el caso y en las preguntas anteriores del supuesto.</p>' : ''}
+      <p class="q-enun">${esc(q.enun)}</p>
+      <ol class="ops">${q.ops.map((o, i) => {
+        let cls = '';
+        if (r) cls = esBuena(q, i) ? 'bien' : i === r.elegida ? 'mal' : '';
+        return `<li><button class="op ${cls}" data-i="${i}" ${r ? 'disabled' : ''}><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></button></li>`;
+      }).join('')}</ol>
+      ${r ? `<div class="resultado ${q.desfasada ? '' : r.ok ? 'bien' : 'mal'}">${q.desfasada ? 'No puntúa: con la norma de hoy ninguna opción es correcta. Abajo tienes el dato actualizado.'
+        : r.ok ? (q.exp && q.exp.hoy && q.exp.hoy.motivo === 'ley' ? 'Correcta en ese examen, pero ojo: la ley ha cambiado.' : r.dude ? 'Correcta, pero con duda: volverá antes.' : 'Correcta.')
+        : q.okOficial !== undefined ? `No. Hoy la correcta es la ${q.validas.map((x) => LETRAS[x]).join(') o la ')}).` : `No. La respuesta oficial es la ${LETRAS[q.ok]}).`}</div>` : ''}
+      ${r && q.provisional ? '<p class="suave peque" style="margin-top:10px">Respuesta de la plantilla <b>provisional</b> de ${esc(convNombre(q.conv))}: la definitiva podría cambiarla.</p>' : ''}
+      ${r && q.avisos && !q.exp ? `<div class="nota-aviso"><b>Ojo, precepto reformado.</b> La respuesta marcada es la de la plantilla oficial de ${CONV[q.conv].anio}. Compruébala con la redacción vigente:</div>${q.avisos.map(seccionNovedad).join('')}` : ''}
+      ${r ? explicacionHTML(q) : ''}
+      ${r && !r.ok ? ayudaFallo(q) : ''}
+    </div>
+    <div class="barra-q">
+      ${r ? `<button class="boton primario" id="sig">${s.i + 1 < s.ids.length ? 'Siguiente' : 'Ver resultado'}</button>`
+        : `<button class="boton" id="dudo" aria-pressed="${!!s.dudo}">${s.dudo ? 'Con duda ✓' : 'Tengo duda'}</button><button class="boton" id="saltar">Saltar</button>`}
+    </div>`;
+  $$('.op', main).forEach((b) => (b.onclick = () => responder(+b.dataset.i)));
+  if ($('#sig', main)) $('#sig', main).onclick = siguiente;
+  if ($('#dudo', main)) $('#dudo', main).onclick = () => { s.dudo = !s.dudo; pintar.mantenerScroll = true; pintarPregunta(main); };
+  if ($('#saltar', main)) $('#saltar', main).onclick = () => { s.ids.push(s.ids.splice(s.i, 1)[0]); s.dudo = false; pintarPregunta(main); window.scrollTo(0, 0); };
+}
+function responder(i) {
+  const s = sesion; const id = s.ids[s.i];
+  if (s.resp[id]) return;
+  const ok = registrar(id, i, s.modo, !!s.dudo);
+  s.resp[id] = { elegida: i, ok, dude: !!s.dudo };
+  s.dudo = false;
+  pintarPregunta($('#main'));
+  pintarNav('test');
+  const r = $('.resultado'); if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function siguiente() { sesion.i++; pintarPregunta($('#main')); window.scrollTo(0, 0); }
+// Tras un fallo: cuántas veces la has fallado, si el tribunal la repite y dónde lo explica tu material.
+// Explicación de la respuesta oficial, con la cita literal de la norma o del temario (tools/explicar.py).
+const ESTADO_EXP = { verificada: ['Comprobada con la fuente', 'ok'], parcial: ['Deducida de las fuentes', 'p2'], sin_fuente: ['Sin fuente exacta', 'aviso'], discrepa: ['Ojo: la fuente vigente dice otra cosa', 'mal'] };
+// «Ley X, artículo N — https://…» → nombre de la fuente + enlace a la página oficial
+function refHTML(r) {
+  const m = /^(.*?)\s*—\s*(https?:\/\/\S+)\s*$/.exec(r || '');
+  return m ? `${esc(m[1])} · <a href="${esc(m[2])}" target="_blank" rel="noopener">ver la fuente</a>` : esc(r || '');
+}
+// Ley cambiada después del examen (exp.hoy con motivo «ley»): lo que valía en ESE examen y lo que vale para el PRÓXIMO.
+function avisoLeyHTML(q) {
+  const h = q.exp && q.exp.hoy;
+  if (!h || h.motivo !== 'ley' || q.ok === null) return '';
+  const c = CONV[q.conv] || {};
+  const examen = `${q.academia ? 'el simulacro de' : 'el examen de'} ${convNombre(q.conv)}${c.examen ? ` (${c.examen})` : ''}`;
+  const lista = (ls) => ls.map((l) => `la ${l})`).join(', ').replace(/, ([^,]*)$/, ' y $1');
+  const ahora = h.letras.length ? `ahora sería ${lista(h.letras)}` : 'ahora no valdría ninguna de estas opciones';
+  const txt = h.texto.replace(/^(actualizada|corregida)\s*:\s*/i, '').replace(/^./, (x) => x.toUpperCase());
+  return `<div class="actualizada"><b>En ${esc(examen)}, la correcta es la ${LETRAS[q.ok]}). Pero la ley ha cambiado y ${ahora}.</b>
+    <span>${esc(txt)}</span><span class="proximo">Para el próximo examen, quédate con lo de ahora.</span></div>`;
+}
+function explicacionHTML(q) {
+  const x = q.exp;
+  if (!x) return '<p class="suave peque" style="margin-top:12px">La explicación de esta pregunta aún está en preparación.</p>';
+  // La correcta es siempre la de la plantilla oficial. Si la ley cambió después del examen, se avisa aparte.
+  const h = x.hoy && x.hoy.motivo === 'ley' ? x.hoy : null;
+  const oficial = LETRAS[q.ok];
+  const [etq, cls] = h ? ['Ley cambiada después del examen', 'aviso'] : x.estado === 'discrepa' ? ['Explicación en revisión', 'aviso'] : ESTADO_EXP[x.estado] || ['', ''];
+  const desc = Object.entries(x.descartes || {}).sort();
+  const titulo = h ? `Por qué en ese examen era la ${oficial})` : `Por qué es la ${oficial})`;
+  // Informática: el paso práctico («Pruébalo en tu PC: …») va aparte, para hacerlo con el ordenador delante.
+  const [cuerpo, prueba] = x.texto.split(/\s*Pruébalo en tu PC:\s*/);
+  return `<div class="tarjeta explicacion">${avisoLeyHTML(q)}<p class="voz">${titulo}</p><p>${esc(cuerpo)}</p>
+    ${prueba ? `<p class="pruebalo"><b>Pruébalo en tu PC</b>${esc(prueba)}</p>` : ''}
+    ${x.cita ? `<blockquote>${esc(x.cita)}<cite>${refHTML(x.ref)}</cite></blockquote>` : x.ref ? `<p class="suave peque">Fuente: ${refHTML(x.ref)}</p>` : ''}
+    ${x.cita2 ? `<blockquote>${esc(x.cita2)}<cite>${refHTML(x.ref2)}</cite></blockquote>` : ''}
+    ${desc.length ? `<details class="descartes"><summary>Por qué no las otras</summary><ul>${desc.map(([l, m]) => `<li><b>${l})</b> ${esc(m)}</li>`).join('')}</ul></details>` : ''}
+    ${x.nota ? `<p class="nota-aviso">${esc(x.nota)}</p>` : ''}
+    <p class="peque" style="margin:8px 0 0"><span class="chip ${cls}">${etq}</span></p></div>`;
+}
+function ayudaFallo(q) {
+  const fallos = (E.intentos[q.id] || []).filter((x) => !x[2]).length;
+  const ap = apartadoDe(q.id);
+  const pistas = ap || (q.exp && q.exp.estado === 'verificada') ? [] : pistasGuia(q);
+  const extra = [];
+  if (fallos >= 2) extra.push(`Es la ${fallos}.ª vez que la fallas: volverá pronto en el repaso.`);
+  if (q.repetida) extra.push('El tribunal la ha repetido en otra convocatoria: merece la pena fijarla.');
+  if ((q.tipos || []).includes('plazo')) extra.push('Es de plazos: compruébala también en el chuletario.');
+  if (!pistas.length && !extra.length && !ap) return '';
+  return `<div class="tarjeta ayuda"><p class="voz">Tu preparador</p>${extra.map((x) => `<p>${esc(x)}</p>`).join('')}
+    ${ap ? `<p><b>Está en tu temario:</b> tema ${esc(ap.tema)}, apartado «${esc(ap.titulo)}».</p><a class="boton peque primario" href="#/tema/${ap.tema}/temario/${ap.b}">Abrir ese apartado</a>` : ''}
+    ${pistas.length ? `<p style="margin-bottom:6px"><b>Lo más parecido en tu material del tema ${esc(T[q.tema].id)}:</b></p>${pistas.map((p) => `<blockquote>${esc(p.txt.length > 420 ? p.txt.slice(0, 420) + '…' : p.txt)}<cite>${p.nombre} del tema</cite></blockquote>`).join('')}<a class="boton peque" href="#/tema/${q.tema}/guia">Abrir la guía del tema</a>` : ''}</div>`;
+}
+// Lectura del preparador al acabar un test: qué ha pasado y qué hacer ahora.
+function lecturaSesion(s, res) {
+  const out = [];
+  const mal = res.filter(([, r]) => !r.ok).map(([id]) => id);
+  if (!res.length) return out;
+  const porTema = {};
+  for (const [id, r] of res) { const t = Q[id].tema; (porTema[t] = porTema[t] || { b: 0, m: 0 })[r.ok ? 'b' : 'm']++; }
+  const peor = Object.entries(porTema).filter(([, x]) => x.b + x.m >= 3 && x.b / (x.b + x.m) < 0.5).sort((a, b) => b[1].m - a[1].m)[0];
+  if (peor) out.push(`En ${peor[0]} (${esc(T[peor[0]].titulo)}) has fallado ${peor[1].m} de ${peor[1].b + peor[1].m}: <a href="#/tema/${peor[0]}/guia">repasa su guía</a> antes de seguir con preguntas.`);
+  const tiposMal = {}; mal.forEach((id) => (Q[id].tipos || []).forEach((t) => (tiposMal[t] = (tiposMal[t] || 0) + 1)));
+  const [tipo, n] = Object.entries(tiposMal).filter(([t]) => t !== 'ofimática').sort((a, b) => b[1] - a[1])[0] || [];
+  if (tipo && n >= 2 && n / mal.length >= 0.5) out.push(`${n} de tus ${mal.length} fallos son de ${ETQ_TIPO[tipo]}: <a href="#/chuletario">mira el chuletario</a> y <a href="#/test/plan/tipo-${tipo}">practícalos aparte</a>.`);
+  const pct_ = (res.length - mal.length) / res.length;
+  if (pct_ >= 0.85 && res.length >= 10) out.push('Muy bien: por encima del 85 %. El repaso irá espaciando estas preguntas.');
+  else if (mal.length) out.push(`Tus ${mal.length} ${mal.length === 1 ? 'fallo vuelve' : 'fallos vuelven'} en el repaso: ${mal.length === 1 ? 'aparecerá' : 'aparecerán'} pronto, cuando más rinde volver a verlos.`);
+  const sig = planDeHoy(diagnostico()).tareas.find((t) => !t.hecha);
+  if (sig) out.push(`Lo siguiente de tu plan de hoy: <a href="${sig.href || `#/test/plan/${sig.clave}`}">${esc(sig.titulo)}</a>.`);
+  return out;
+}
+function pintarFinSesion(main) {
+  const s = sesion;
+  const res = Object.entries(s.resp);
+  const bien = res.filter(([, r]) => r.ok).length;
+  const mal = res.filter(([, r]) => !r.ok).map(([id]) => id);
+  if (s.clave && !s.marcada && res.length) { s.marcada = true; marcarHecha(s.clave); }
+  cabecera(s.titulo, { atras: s.volver });
+  const porTema = {};
+  for (const [id, r] of res) { const t = Q[id].tema; (porTema[t] = porTema[t] || [0, 0])[r.ok ? 0 : 1]++; }
+  const lectura = lecturaSesion(s, res);
+  main.innerHTML = `
+    <div class="tarjeta" style="text-align:center;margin-top:8px">
+      <p class="suave">Resultado</p>
+      <p style="font:600 2.4rem/1 var(--serif);margin:6px 0" class="num">${bien}/${res.length}</p>
+      <p class="suave">${pct(bien, res.length)} de aciertos · ${mal.length} ${mal.length === 1 ? 'fallo' : 'fallos'}</p>
+    </div>
+    ${lectura.length ? `<div class="tarjeta preparador" style="margin-top:12px"><p class="voz">Tu preparador</p>${lectura.map((x) => `<p>${x}</p>`).join('')}</div>` : ''}
+    <div class="botones" style="margin-top:12px">
+      ${mal.length ? '<button class="boton primario" id="rep">Repetir los fallos</button>' : ''}
+      <a class="boton" href="${s.volver}">Terminar</a>
+    </div>
+    ${Object.keys(porTema).length > 1 ? `<div class="seccion"><h2>Por tema</h2></div><div class="tarjeta"><table><thead><tr><th>Tema</th><th class="n">Bien</th><th class="n">Mal</th></tr></thead><tbody>${Object.entries(porTema).sort().map(([t, [b, m]]) => `<tr><td><a href="#/tema/${t}">${t}</a> ${esc(T[t].titulo)}</td><td class="n">${b}</td><td class="n">${m}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  if ($('#rep', main)) $('#rep', main).onclick = () => { sesion = { modo: s.modo, ids: barajar(mal), i: 0, resp: {}, volver: s.volver, titulo: 'Repetir fallos' }; pintar(); };
+}
+
+// ----------------------------------------------------------------- repaso
+function vRepaso(main) {
+  cabecera('Repaso');
+  const ahora = new Date();
+  const pend = pendientes(ahora);
+  const manana = new Date(); manana.setHours(24, 0, 0, 0);
+  const semana = new Date(); semana.setDate(semana.getDate() + 7);
+  const conTarjeta = Object.keys(E.fsrs).filter((id) => Q[id]);
+  const proximas = (hasta) => conTarjeta.filter((id) => { const d = new Date(E.fsrs[id].due); return d > ahora && d <= hasta; }).length;
+  const falladas = conTarjeta.filter((id) => { const u = ultimo(id); return u && !u[2]; });
+  main.innerHTML = `
+    <div class="tarjeta">
+      <h3>${pend.length ? `${pend.length} ${pend.length === 1 ? 'pregunta toca' : 'preguntas tocan'} hoy` : 'Repaso al día'}</h3>
+      <p class="suave">Cada pregunta que contestas vuelve cuando estás a punto de olvidarla. Si fallas, vuelve pronto; si aciertas, cada vez más tarde. (Repetición espaciada FSRS, objetivo: recordar el ${fmt(100 * (E.ajustes.retencion || 0.9))} %.)</p>
+      <div class="botones"><button class="boton primario" id="empezar" ${pend.length ? '' : 'disabled'}>Repasar ${pend.length ? Math.min(pend.length, 50) : ''}</button>
+      <button class="boton" id="fallos" ${falladas.length ? '' : 'disabled'}>Solo falladas (${falladas.length})</button></div>
+    </div>
+    <div class="rejilla cifras" style="margin-top:12px">
+      <div class="cifra"><b class="num">${pend.length}</b><span>para hoy</span></div>
+      <div class="cifra"><b class="num">${proximas(manana) - 0}</b><span>más hasta medianoche</span></div>
+      <div class="cifra"><b class="num">${proximas(semana)}</b><span>en los próximos 7 días</span></div>
+      <div class="cifra"><b class="num">${conTarjeta.length}</b><span>preguntas en el repaso</span></div>
+    </div>
+    ${!conTarjeta.length ? '<p class="vacio">Todavía no hay nada que repasar: haz un test y las preguntas entrarán aquí solas.</p>' : ''}`;
+  const empezar = (ids, titulo) => { sesion = { modo: 'repaso', ids, i: 0, resp: {}, volver: '#/repaso', titulo }; location.hash = '#/test/sesion'; };
+  $('#empezar', main).onclick = () => empezar(pend.sort((a, b) => new Date(E.fsrs[a].due) - new Date(E.fsrs[b].due)).slice(0, 50), 'Repaso');
+  $('#fallos', main).onclick = () => empezar(barajar(falladas).slice(0, 50), 'Falladas');
+}
+
+// ----------------------------------------------------------------- simulacro
+const TIEMPO_OFICIAL = 100; // minutos: portada oficial de 2019 (test + un supuesto)
+function partesConv(cid, sup) {
+  const qs = TD && TD.simulacro && cid === TD.simulacro.id ? TD.simulacro.preguntas.map((x) => Q[x.id]) : D.preguntas.filter((q) => q.conv === cid);
+  const orden = (p, res) => qs.filter((q) => q.parte === p && q.reserva === res).sort((a, b) => a.n - b.n).map((q) => q.id);
+  const partes = String(sup).startsWith('solo') ? [] : [{ p: 'T', ids: orden('T', false), res: orden('T', true) }];
+  if (['S1', 'ambos', 'soloS1'].includes(sup)) partes.push({ p: 'S1', ids: orden('S1', false), res: orden('S1', true) });
+  if (['S2', 'ambos', 'soloS2'].includes(sup)) partes.push({ p: 'S2', ids: orden('S2', false), res: orden('S2', true) });
+  return partes;
+}
+function vSimulacro(main, args) {
+  if (simu && !simu.fin && args[0] !== 'nuevo') return pintarSimu(main);
+  if (simu && simu.fin) return pintarResultadoSimu(main);
+  cabecera('Simulacro');
+  const c = vSimulacro.conf || (vSimulacro.conf = { conv: '2025O', sup: 'S1', min: TIEMPO_OFICIAL });
+  const convs = D.convocatorias.filter((x) => !D.preguntas.some((q) => q.conv === x.id && q.sin_plantilla));
+  if (TD && TD.simulacro) convs.push(CONV[TD.simulacro.id]); else cargarTemario().then((t) => { if (t && ruta().vista === 'simulacro' && !simu) pintar(); });
+  const hechos = (cid) => E.sims.filter((s) => s.conv === cid);
+  main.innerHTML = `
+    <div class="tarjeta">
+      <div class="campo"><span class="etq">Convocatoria</span><div class="opciones-fila">${convs.map((x) => `<button class="chip" data-c="${x.id}" aria-pressed="${c.conv === x.id}">${esc(convNombre(x.id))}${hechos(x.id).length ? ' ✓' : ''}</button>`).join('')}</div></div>
+      <div class="campo"><span class="etq">Segunda parte</span><div class="opciones-fila">${[['S1', 'Supuesto I'], ['S2', 'Supuesto II'], ['ambos', 'Los dos'], ['no', 'Solo el test']].map(([k, n]) => `<button class="chip" data-s="${k}" aria-pressed="${c.sup === k}">${n}</button>`).join('')}</div></div>
+      <div class="campo"><label for="min">Tiempo (minutos)</label><input id="min" type="number" inputmode="numeric" min="10" max="240" value="${c.min}"></div>
+      <p class="suave peque">Como en el examen: ${c.conv === '2018O' ? '60' : '70'} preguntas de test más 5 de reserva y, por supuesto, 20 más 5 de reserva. Cada error resta un tercio de un acierto y el blanco no resta (portadas de 2018 y 2019). La de 2019 da 100 minutos para el test y un supuesto. Las de reserva solo cuentan si se anuló alguna de su parte.</p>
+      <button class="boton primario ancho" id="ir">Empezar el simulacro</button>
+    </div>
+    <p class="suave peque" style="margin-top:10px">Las dos de 2025 son los exámenes del 23-5-2026 (ordinaria) y del 24-7-2026 (extraordinaria), con su plantilla definitiva del 8-9-2026.</p>
+    ${E.sims.length ? `<div class="seccion"><h2>Tus simulacros</h2></div><div class="tarjeta"><table><thead><tr><th>Fecha</th><th>Convocatoria</th><th class="n">Neta</th><th class="n">%</th></tr></thead><tbody>${E.sims.slice().reverse().slice(0, 20).map((s) => `<tr><td class="num">${new Date(s.ts).toLocaleDateString('es-ES')}</td><td>${esc(convNombre(s.conv))} · ${esc(s.etq)}</td><td class="n">${fmt(s.neta, 2)}/${s.max}</td><td class="n">${pct(s.neta, s.max)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  $$('[data-c]', main).forEach((b) => (b.onclick = () => { c.conv = b.dataset.c; pintar.mantenerScroll = true; pintar(); }));
+  $$('[data-s]', main).forEach((b) => (b.onclick = () => { c.sup = b.dataset.s; pintar.mantenerScroll = true; pintar(); }));
+  $('#min', main).onchange = (e) => (c.min = Math.max(10, Math.min(240, +e.target.value || TIEMPO_OFICIAL)));
+  $('#ir', main).onclick = () => {
+    const partes = partesConv(c.conv, c.sup);
+    const ids = partes.flatMap((p) => [...p.ids, ...p.res]);
+    simu = { conv: c.conv, sup: c.sup, partes, ids, i: 0, resp: {}, marcadas: {}, inicio: Date.now(), limite: Date.now() + c.min * 60000, fin: null };
+    if (location.hash !== '#/simulacro') location.hash = '#/simulacro'; else pintar();
+  };
+}
+function pintarSimu(main) {
+  const s = simu; const id = s.ids[s.i]; const q = Q[id];
+  const reloj = () => {
+    if (!s.limite) { const t = Date.now() - s.inicio, el = $('#reloj'); if (el) el.textContent = `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, '0')}`; return; }
+    const resta = Math.max(0, s.limite - Date.now());
+    const m = Math.floor(resta / 60000), sg = Math.floor((resta % 60000) / 1000);
+    const el = $('#reloj'); if (el) { el.textContent = `${m}:${String(sg).padStart(2, '0')}`; el.classList.toggle('poco', resta < 5 * 60000); }
+    if (!resta) terminarSimu();
+  };
+  const esSup = s.modo === 'supuesto';
+  cabecera(esSup ? `${PARTE[s.partes[0].p]} · ${convNombre(s.conv)}` : `Simulacro ${convNombre(s.conv)}`, { extra: '<span class="reloj" id="reloj">—</span>' });
+  const r = s.resp[id];
+  // supuesto completo: el caso abierto en la primera pregunta y, como aconseja el análisis, las preguntas de un vistazo
+  const vistazo = esSup && s.i === 0 ? `<details class="caso"><summary>Las ${s.partes[0].ids.length} preguntas de un vistazo (léelas antes que el caso)</summary><div class="texto"><ol>${s.partes[0].ids.map((x) => `<li>${esc(Q[x].enun)}</li>`).join('')}</ol></div></details>` : '';
+  main.innerHTML = `
+    <div class="q">
+      <div class="q-meta"><span class="chip">${PARTE[q.parte]}${q.reserva ? ' · reserva' : ''}</span><span class="num">Pregunta ${q.n} · ${Object.keys(s.resp).length}/${s.ids.length} contestadas</span></div>
+      ${vistazo}${casoSupuesto(q, esSup && s.i === 0)}
+      <p class="q-enun">${esc(q.enun)}</p>
+      <ol class="ops">${q.ops.map((o, i) => `<li><button class="op ${r === i ? 'elegida' : ''}" data-i="${i}"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></button></li>`).join('')}</ol>
+    </div>
+    <div class="barra-q">
+      <button class="boton" id="ant" ${s.i ? '' : 'disabled'}>Anterior</button>
+      <button class="boton" id="marca" aria-pressed="${!!s.marcadas[id]}">${s.marcadas[id] ? 'Marcada ★' : 'Marcar'}</button>
+      <button class="boton primario" id="sig">${s.i + 1 < s.ids.length ? 'Siguiente' : 'Revisar'}</button>
+    </div>
+    ${s.partes.map((p) => `<div class="seccion"><h2>${PARTE[p.p]}</h2></div><div class="mapa">${[...p.ids, ...p.res].map((x) => { const k = s.ids.indexOf(x); return `<button data-k="${k}" class="${s.resp[x] !== undefined ? 'resp' : ''} ${k === s.i ? 'actual' : ''} ${s.marcadas[x] ? 'marcada' : ''}" aria-label="Pregunta ${Q[x].n}${Q[x].reserva ? ' de reserva' : ''}">${Q[x].reserva ? 'R' : ''}${Q[x].n}</button>`; }).join('')}</div>`).join('')}
+    <button class="boton ancho" id="entregar" style="margin-top:22px">Entregar y corregir</button>`;
+  $$('.op', main).forEach((b) => (b.onclick = () => { const i = +b.dataset.i; if (s.resp[id] === i) delete s.resp[id]; else s.resp[id] = i; pintar.mantenerScroll = true; pintarSimu(main); }));
+  $('#ant', main).onclick = () => { s.i--; pintarSimu(main); window.scrollTo(0, 0); };
+  $('#sig', main).onclick = () => { if (s.i + 1 < s.ids.length) { s.i++; pintarSimu(main); window.scrollTo(0, 0); } else $('#entregar', main).scrollIntoView({ behavior: 'smooth' }); };
+  $('#marca', main).onclick = () => { s.marcadas[id] = !s.marcadas[id]; pintarSimu(main); };
+  $$('[data-k]', main).forEach((b) => (b.onclick = () => { s.i = +b.dataset.k; pintarSimu(main); window.scrollTo(0, 0); }));
+  $('#entregar', main).onclick = () => { const faltan = s.ids.length - Object.keys(s.resp).length; if (!faltan || confirm(`Quedan ${faltan} sin contestar (en blanco no restan). ¿Entregar?`)) terminarSimu(); };
+  clearInterval(relojId); relojId = setInterval(reloj, 1000); reloj();
+}
+// Puntuación de una parte: cada error resta 1/3; las de reserva sustituyen, por orden, a las anuladas.
+function puntuarParte(p, resp) {
+  const anuladas = p.ids.filter((id) => noCuenta(Q[id])).length;
+  const reservas = p.res.filter((id) => !noCuenta(Q[id])).slice(0, anuladas);
+  const cuentan = [...p.ids.filter((id) => !noCuenta(Q[id])), ...reservas];
+  let a = 0, e = 0, b = 0;
+  for (const id of cuentan) { const r = resp[id]; if (r === undefined) b++; else if (esBuena(Q[id], r)) a++; else e++; }
+  return { p: p.p, a, e, b, max: cuentan.length, neta: a - e / 3, anuladas, cuentan };
+}
+function terminarSimu() {
+  const s = simu; if (!s || s.fin) return;
+  clearInterval(relojId); relojId = null;
+  s.fin = Date.now();
+  s.res = s.partes.map((p) => puntuarParte(p, s.resp));
+  const neta = s.res.reduce((x, r) => x + r.neta, 0), max = s.res.reduce((x, r) => x + r.max, 0);
+  const etq = { S1: 'test + supuesto I', S2: 'test + supuesto II', ambos: 'test + los dos supuestos', no: 'solo test', soloS1: 'supuesto I', soloS2: 'supuesto II' }[s.sup];
+  (s.modo === 'supuesto' ? (E.sups = E.sups || []) : E.sims).push({ p: s.modo === 'supuesto' ? s.partes[0].p : undefined, ts: s.fin, conv: s.conv, etq, neta: Math.round(neta * 100) / 100, max, min: Math.round((s.fin - s.inicio) / 60000), partes: s.res.map(({ p, a, e, b, max: m }) => ({ p, a, e, b, max: m })) });
+  // las respuestas del simulacro también alimentan el repaso
+  for (const r of s.res) for (const id of r.cuentan) if (s.resp[id] !== undefined && !Q[id].academia) registrar(id, s.resp[id], 'simulacro');
+  guardar();
+  pintar();
+}
+function pintarResultadoSimu(main) {
+  const s = simu;
+  cabecera(s.modo === 'supuesto' ? `Resultado · ${PARTE[s.partes[0].p]} ${convNombre(s.conv)}` : `Resultado ${convNombre(s.conv)}`);
+  const neta = s.res.reduce((x, r) => x + r.neta, 0), max = s.res.reduce((x, r) => x + r.max, 0);
+  const fallosPorTema = {};
+  for (const r of s.res) for (const id of r.cuentan) { const x = s.resp[id]; if (x !== undefined && !esBuena(Q[id], x) && Q[id].tema) fallosPorTema[Q[id].tema] = (fallosPorTema[Q[id].tema] || 0) + 1; }
+  main.innerHTML = `
+    <div class="tarjeta" style="text-align:center;margin-top:8px">
+      <p class="suave">Puntuación neta (aciertos − errores ÷ 3)</p>
+      <p style="font:600 2.4rem/1 var(--serif);margin:6px 0" class="num">${fmt(neta, 2)} <span class="suave" style="font-size:1.2rem">/ ${max}</span></p>
+      <p class="suave">${pct(neta, max, 1)} del máximo · ${Math.round((s.fin - s.inicio) / 60000)} min</p>
+    </div>
+    <div class="tarjeta" style="margin-top:12px"><table><thead><tr><th>Parte</th><th class="n">Bien</th><th class="n">Mal</th><th class="n">Blanco</th><th class="n">Neta</th></tr></thead><tbody>
+      ${s.res.map((r) => `<tr><td>${PARTE[r.p]}${r.anuladas ? ` <span class="chip aviso">${r.anuladas} no puntúa${r.anuladas > 1 ? 'n' : ''}</span>` : ''}</td><td class="n">${r.a}</td><td class="n">${r.e}</td><td class="n">${r.b}</td><td class="n">${fmt(r.neta, 2)}/${r.max}</td></tr>`).join('')}
+    </tbody></table><p class="suave peque" style="margin:10px 0 0">Ambas partes son eliminatorias. La nota de corte la fija cada tribunal y no está en tus archivos.</p></div>
+    ${Object.keys(fallosPorTema).length ? `<div class="seccion"><h2>Dónde has fallado</h2></div><div class="lista">${Object.entries(fallosPorTema).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<a class="fila-tema" href="#/tema/${t}"><span class="id">${t}</span><span class="t">${esc(T[t].titulo)}</span><span class="peso num">${n}<small>fallos</small></span></a>`).join('')}</div>` : ''}
+    <div class="seccion"><h2>Revisar las preguntas</h2></div>
+    ${s.partes.map((p) => `<div class="mapa" style="margin-bottom:12px">${[...p.ids, ...p.res].map((x) => { const r = s.resp[x]; const q = Q[x]; const cls = noCuenta(q) ? '' : r === undefined ? '' : esBuena(q, r) ? 'bien' : 'mal'; return `<button data-rev="${x}" class="${cls}">${q.reserva ? 'R' : ''}${q.n}</button>`; }).join('')}</div>`).join('')}
+    <div id="revision"></div>
+    <div class="botones" style="margin-top:16px"><button class="boton primario" id="otro">${s.modo === 'supuesto' ? 'Otro supuesto' : 'Otro simulacro'}</button></div>`;
+  $$('[data-rev]', main).forEach((b) => (b.onclick = () => {
+    const q = Q[b.dataset.rev]; const r = s.resp[q.id];
+    $('#revision', main).innerHTML = `<div class="tarjeta"><div class="q-meta">${metaPregunta(q)}</div>${casoSupuesto(q)}<p class="q-enun">${esc(q.enun)}</p><ol class="ops">${q.ops.map((o, i) => `<li><div class="op ${esBuena(q, i) ? 'bien' : i === r ? 'mal' : ''}"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></div></li>`).join('')}</ol>${q.ok !== null && (!q.academia || q.exp) ? explicacionHTML(q) : ''}${q.avisos && !q.exp ? q.avisos.map(seccionNovedad).join('') : ''}</div>`;
+    $('#revision', main).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  $('#otro', main).onclick = () => { const sup = s.modo === 'supuesto'; simu = null; if (sup) location.hash = '#/supuesto'; else pintar(); };
+}
+
+// ----------------------------------------------------------------- supuestos completos
+function vSupuesto(main) {
+  if (simu && !simu.fin && simu.modo === 'supuesto') { location.hash = '#/simulacro'; return; }
+  cabecera('Supuestos prácticos');
+  const casos = [];
+  for (const c of D.convocatorias.slice().reverse()) for (const p of ['S1', 'S2']) { const txt = (D.supuestos[c.id] || {})[p]; if (txt) casos.push({ c, p, txt }); }
+  const hechos = E.sups || [];
+  main.innerHTML = `
+    <p class="suave" style="margin-top:4px">Los ${casos.length} casos reales de 2018 a 2025, completos. Lees el caso y respondes sus 20 preguntas en el orden del examen, con las 5 de reserva al final. Al entregar sale la nota como en el examen (cada error resta un tercio de un acierto) y puedes repasar cada pregunta con su explicación.</p>
+    <p class="nota-aviso" style="margin-top:0"><b>Técnica del análisis:</b> lee primero todas las preguntas del supuesto y luego el caso. Ganas tiempo y ves qué datos importan (fechas, importes, cuerpo y grupo, tipo de contrato).</p>
+    ${casos.map(({ c, p, txt }) => {
+      const qs = D.preguntas.filter((q) => q.conv === c.id && q.parte === p && !q.reserva);
+      const cuenta = {}; qs.forEach((q) => (cuenta[q.tema] = (cuenta[q.tema] || 0) + 1));
+      const temas = Object.entries(cuenta).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t]) => t);
+      const h = hechos.filter((x) => x.conv === c.id && x.p === p).pop();
+      return `<div class="tarjeta">
+        <div class="q-meta"><span class="chip p2">${PARTE[p]}</span><b>${esc(convNombre(c.id))}</b>${D.preguntas.some((q) => q.conv === c.id && q.provisional) ? '<span class="chip">Plantilla provisional</span>' : ''}${h ? `<span class="chip ok">Hecho: ${pct(h.neta, h.max)}</span>` : ''}</div>
+        <p style="margin-bottom:8px">${esc(txt.length > 230 ? txt.slice(0, 230) + '…' : txt)}</p>
+        <p class="suave peque">Temas: ${temas.map((t) => `<a href="#/tema/${t}">${t}</a>`).join(' · ')}</p>
+        <button class="boton primario peque" data-caso="${c.id}|${p}">Hacer este supuesto</button></div>`;
+    }).join('')}`;
+  $$('[data-caso]', main).forEach((b) => (b.onclick = () => {
+    const [conv, p] = b.dataset.caso.split('|');
+    const partes = partesConv(conv, 'solo' + p);
+    simu = { modo: 'supuesto', conv, sup: 'solo' + p, partes, ids: partes.flatMap((x) => [...x.ids, ...x.res]), i: 0, resp: {}, marcadas: {}, inicio: Date.now(), limite: null, fin: null };
+    location.hash = '#/simulacro';
+  }));
+}
+
+// ----------------------------------------------------------------- plan
+function vPlan(main) {
+  cabecera('Plan de estudio');
+  const horas = +E.ajustes.horas || 20;
+  const fecha = E.ajustes.fecha ? new Date(E.ajustes.fecha + 'T00:00:00') : null;
+  const semanaTipo = [['Tema nuevo de prioridad 1 o 2', 8, 'Lectura del texto legal + guía de examen + esquema propio'], ['Preguntas reales del tema estudiado', 3, 'Dosier del tema, corrigiendo y anotando fallos'], ['Repaso de lo anterior', 4, 'Esquemas y tablas de plazos y cifras'], ['Informática y ofimática', 3, 'Delante del ordenador, practicando en Word, Excel, Access, Outlook y Windows'], ['Simulacro o convocatoria completa', 2, 'Una parte de un examen real, con cronómetro']];
+  const fases = [['1. Primera vuelta', 0.5, 'Ver todo el temario una vez, con esquemas propios. Prioridad 1 y 2 a fondo; prioridad 3, lectura.'], ['2. Segunda vuelta + test', 0.3, 'Repaso con los dosieres de preguntas reales tema a tema. Cuaderno de fallos.'], ['3. Simulacros', 0.15, 'Convocatorias completas cronometradas. Analizar cada fallo.'], ['4. Repaso final', 0.05, 'Solo tablas, cifras, plazos y cuaderno de fallos. Nada nuevo.']];
+  let calendario = '';
+  if (fecha && fecha > new Date()) {
+    const total = fecha - new Date(); let ini = new Date();
+    calendario = fases.map(([n, f]) => { const fin = new Date(ini.getTime() + total * f); const fila = `<tr><td>${n}</td><td class="num">${ini.toLocaleDateString('es-ES')} – ${fin.toLocaleDateString('es-ES')}</td></tr>`; ini = fin; return fila; }).join('');
+  }
+  const prio = (k) => ordenPlan().filter((t) => t.prioridad === k);
+  const hechos = (k, v) => prio(k).filter((t) => (E.vueltas[t.id] || {})[v]).length;
+  main.innerHTML = `
+    <p class="suave">Construido sobre el peso real de cada tema en los exámenes de 2018 a 2025 («Plan de estudio» de tu análisis). Un plan sirve para decidir qué no haces.</p>
+    <div class="rejilla tres">${[1, 2, 3].map((k) => `<div class="cifra"><b class="num">${hechos(k, 'v1')}/${prio(k).length}</b><span>Prioridad ${k}: 1.ª vuelta · 2.ª: ${hechos(k, 'v2')}</span></div>`).join('')}</div>
+    <div class="seccion"><h2>Calendario</h2><a class="mas" href="#/ajustes">${fecha ? 'Cambiar fecha' : 'Poner fecha'}</a></div>
+    <div class="tarjeta">${calendario ? `<table><thead><tr><th>Fase</th><th>Fechas</th></tr></thead><tbody>${calendario}</tbody></table>` : `<p class="suave" style="margin:0">Sin fecha de examen: sigue el orden de prioridades y, cuando haya convocatoria, pon la fecha en Ajustes para repartir las 4 fases (50 %, 30 %, 15 % y 5 % del tiempo).</p>`}</div>
+    <div class="seccion"><h2>Semana tipo · ${horas} h</h2></div>
+    <div class="tarjeta"><table><thead><tr><th>Bloque de trabajo</th><th class="n">Horas</th></tr></thead><tbody>${semanaTipo.map(([n, h, d]) => `<tr><td><b>${n}</b><br><span class="suave peque">${d}</span></td><td class="n">${fmt((h * horas) / 20, horas % 20 ? 1 : 0)}</td></tr>`).join('')}</tbody></table>
+    ${horas !== 20 ? `<p class="suave peque" style="margin:10px 0 0">El plan reparte 20 h; aquí está escalado a tus ${horas} h.</p>` : ''}</div>
+    <div class="seccion"><h2>Fases</h2></div>
+    <div class="tarjeta"><table><tbody>${fases.map(([n, f, d]) => `<tr><td><b>${n}</b><br><span class="suave peque">${d}</span></td><td class="n">${fmt(100 * f)} %</td></tr>`).join('')}</tbody></table></div>
+    <div class="seccion"><h2>Orden de estudio: las 10 fases del temario</h2></div>
+    <p class="suave peque">Es el orden de Daniel Rodríguez, y el que sigue tu preparador. Dentro de cada fase va primero lo que más pesa en el examen. ★ = tema estrella.</p>
+    ${[...new Set(D.temas.map((t) => t.fase).filter(Boolean))].sort((a, b) => a - b).map((f) => `<div class="cab-bloque"><h2>Fase ${f}</h2><span>${ordenPlan().filter((t) => t.fase === f && (E.vueltas[t.id] || {}).v1).length}/${ordenPlan().filter((t) => t.fase === f).length} con 1.ª vuelta</span></div><div class="lista">${ordenPlan().filter((t) => t.fase === f).map(filaTema).join('')}</div>`).join('')}
+    <div class="seccion"><h2>Por prioridad del análisis de exámenes</h2></div>
+    ${[1, 2, 3].map((k) => `<div class="cab-bloque"><h2>Prioridad ${k}</h2><span>${{ 1: 'Literalidad: texto legal delante', 2: 'Comprensión sólida y test', 3: 'Lectura y esquema' }[k]} · ${pct(prio(k).reduce((s, t) => s + (PT[t.id] || []).length, 0), D.preguntas.length, 1)}</span></div><div class="lista">${prio(k).map(filaTema).join('')}</div>`).join('')}`;
+}
+
+// ----------------------------------------------------------------- chuletario
+function vChuletario(main) {
+  cabecera('Chuletario');
+  const doc = D.documentos.chuletario || [];
+  const st = vChuletario.st || (vChuletario.st = { q: '', tapar: false });
+  main.innerHTML = `
+    <input class="buscador" id="bus" type="search" placeholder="Buscar: plazo, mes, mayoría, 15.000 €…" value="${esc(st.q)}" enterkeyhint="search" autocomplete="off">
+    <div class="opciones-fila" style="margin:10px 0 4px"><button class="chip" id="tapar" aria-pressed="${st.tapar}">Tapar los datos</button><span class="suave peque" id="cuenta"></span></div>
+    <div id="res"></div>`;
+  const pintarRes = () => {
+    const q = sinTildes(st.q.trim());
+    let html = '', n = 0, sec = '';
+    for (const b of doc) {
+      if (b.t === 'h2') { sec = b.h; continue; }
+      if (b.t !== 'table') continue;
+      const [cab, ...filas] = b.rows;
+      const ok = filas.filter((r) => !q || sinTildes(r.join(' ') + ' ' + sec).includes(q));
+      if (!ok.length) continue;
+      n += ok.length;
+      html += `<div class="seccion"><h2>${sec}</h2><span class="mas num">${ok.length}</span></div><div class="tabla-env"><table><thead><tr>${cab.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${ok.map((r) => `<tr>${r.map((c, i) => i === 0 && T[c] ? `<td><a href="#/tema/${c}">${c}</a></td>` : `<td class="${i === r.length - 1 && st.tapar ? 'dato tapado' : ''}">${celda(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    }
+    $('#res', main).innerHTML = html || '<p class="vacio">Nada con esa búsqueda.</p>';
+    $('#cuenta', main).textContent = `${n} de 169 datos${st.tapar ? ' · toca un dato para verlo' : ''}`;
+    $$('td.tapado', main).forEach((td) => (td.onclick = () => td.classList.toggle('visto')));
+  };
+  $('#bus', main).oninput = (e) => { st.q = e.target.value; pintarRes(); };
+  $('#tapar', main).onclick = () => { st.tapar = !st.tapar; $('#tapar', main).setAttribute('aria-pressed', st.tapar); pintarRes(); };
+  pintarRes();
+}
+
+// ----------------------------------------------------------------- análisis
+function vAnalisis(main) {
+  cabecera('Análisis de exámenes');
+  const P = D.preguntas, N = P.length;
+  const porBloque = D.bloques.map((b) => { const qs = P.filter((q) => q.tema.split('.')[0] === b.id); return { b, n: qs.length, sup: qs.filter((q) => q.parte !== 'T').length, temas: D.temas.filter((t) => t.bloque === b.id).length }; });
+  const ranking = D.temas.map((t) => ({ t, n: (PT[t.id] || []).length })).sort((a, b) => b.n - a.n);
+  let acum = 0;
+  const maxR = ranking[0].n;
+  const normas = {}; P.forEach((q) => (q.normas || []).forEach((n) => (normas[n] = (normas[n] || 0) + 1)));
+  const topNormas = Object.entries(normas).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  const anuladas = P.filter((q) => q.anulada);
+  const vista = vAnalisis.v || 'peso';
+  let cuerpo = '';
+  if (vista === 'peso') {
+    cuerpo = `
+      <div class="tarjeta"><h3>Cómo es el examen</h3><p class="suave" style="margin:0">Primera parte: 70 preguntas de test (+5 de reserva). Dos supuestos prácticos de 20 preguntas (+5 de reserva cada uno). En 2018 el test tenía 60 preguntas. Los supuestos son el 36 % del examen.</p></div>
+      <div class="seccion"><h2>Peso de cada bloque</h2><span class="mas num">${fmt(N)} preguntas</span></div>
+      <div class="tarjeta"><div class="barras">${porBloque.sort((a, b) => b.n - a.n).map(({ b, n, sup, temas }) => `<div class="barra-fila"><span class="et"><b>${b.id}</b> ${esc(b.nombre)} <span class="suave peque">· ${temas} temas · ${sup} en supuestos</span></span><span class="v">${pct(n, N, 1)}</span><span class="barra"><i style="width:${(100 * n) / porBloque[0].n}%"></i></span></div>`).join('')}</div></div>
+      <div class="seccion"><h2>Los 45 temas, de más a menos preguntado</h2></div>
+      <p class="suave peque">Los 10 primeros suman la mitad del examen; los 20 primeros, tres cuartas partes. Toca un tema para estudiarlo.</p>
+      <div class="tarjeta"><div class="barras">${ranking.map(({ t, n }, i) => { acum += n; return `<a class="barra-fila" href="#/tema/${t.id}"><span class="et"><span class="num suave">${i + 1}.</span> <b>${t.id}</b> ${esc(t.titulo)}</span><span class="v">${pct(n, N, 1)}<br><span class="peque">${pct(acum, N)}</span></span><span class="barra"><i style="width:${(100 * n) / maxR}%;${t.prioridad === 1 ? '' : t.prioridad === 2 ? 'opacity:.6' : 'opacity:.32'}"></i></span></a>`; }).join('')}</div>
+      <p class="suave peque" style="margin:12px 0 0">Columna de la derecha: peso del tema y, debajo, el acumulado. Intensidad de la barra: prioridad 1, 2 o 3.</p></div>`;
+  } else if (vista === 'evolucion') {
+    const convs = D.convocatorias;
+    cuerpo = `
+      <p class="suave">Preguntas de cada bloque en cada convocatoria (modelo A o único, con las de reserva). El reparto es muy estable: sirve de brújula para la próxima.</p>
+      <div class="tabla-env"><table class="mapa-calor"><thead><tr><th>Bloque</th>${convs.map((c) => `<th class="n">${String(c.anio).slice(2)}${c.tipo[0]}</th>`).join('')}</tr></thead><tbody>
+      ${D.bloques.map((b) => `<tr><td><b>${b.id}</b></td>${convs.map((c) => { const n = P.filter((q) => q.conv === c.id && q.tema.split('.')[0] === b.id).length; return `<td class="n" style="background:color-mix(in srgb, var(--accent) ${Math.round(n * 2.2)}%, transparent)">${n}</td>`; }).join('')}</tr>`).join('')}
+      <tr><td><b>Total</b></td>${convs.map((c) => `<td class="n"><b>${P.filter((q) => q.conv === c.id).length}</b></td>`).join('')}</tr></tbody></table></div>
+      <p class="suave peque">O = ordinaria, E = extraordinaria. En 2018 el bloque VI no tuvo preguntas.</p>
+      <div class="seccion"><h2>Test frente a supuestos</h2></div>
+      <div class="tabla-env"><table><thead><tr><th>Bloque</th><th class="n">Test</th><th class="n">Supuestos</th><th class="n">% de los supuestos</th></tr></thead><tbody>
+      ${D.bloques.map((b) => { const qs = P.filter((q) => q.tema.split('.')[0] === b.id); const s = qs.filter((q) => q.parte !== 'T').length; const ts = P.filter((q) => q.parte !== 'T').length; return `<tr><td><b>${b.id}</b> ${esc(b.nombre)}</td><td class="n">${qs.length - s}</td><td class="n">${s}</td><td class="n">${pct(s, ts, 1)}</td></tr>`; }).join('')}
+      </tbody></table></div>`;
+  } else if (vista === 'normas') {
+    cuerpo = `
+      <p class="suave">Normas citadas expresamente en el enunciado de las preguntas (una vez por pregunta). Si tienes que elegir qué leer del BOE, empieza por arriba.</p>
+      <div class="tarjeta"><div class="barras">${topNormas.map(([n, c]) => `<div class="barra-fila"><span class="et">${esc(n)}</span><span class="v">${c}</span><span class="barra"><i style="width:${(100 * c) / topNormas[0][1]}%"></i></span></div>`).join('')}</div></div>
+      <div class="seccion"><h2>Del informe de análisis</h2></div>
+      ${bloquesDoc(seccionDoc(D.documentos.analisis, /^7\./, /^8\./))}`;
+  } else if (vista === 'repetidas') {
+    cuerpo = `${bloquesDoc(seccionDoc(D.documentos.analisis, /^9\./, /^10\./))}
+      <div class="seccion"><h2>Anuladas por el tribunal (${anuladas.length})</h2></div>
+      <p class="suave peque">Marcan dónde la norma admite dos lecturas: el tribunal las considera preguntables.</p>
+      <div class="lista">${anuladas.map((q) => `<a class="fila-tema" href="#/tema/${q.tema}/preguntas"><span class="id">${q.tema}</span><span><span class="t" style="font-weight:450">${esc(q.enun.length > 140 ? q.enun.slice(0, 140) + '…' : q.enun)}</span><span class="sub">${esc(convNombre(q.conv))} · ${PARTE[q.parte]} · n.º ${q.n}</span></span><span></span></a>`).join('')}</div>`;
+  } else if (vista === 'informe') {
+    cuerpo = bloquesDoc(D.documentos.analisis);
+  }
+  main.innerHTML = `
+    <div class="segmentos" role="tablist">${[['peso', 'Peso'], ['evolucion', 'Por año'], ['normas', 'Normas'], ['repetidas', 'Repetidas'], ['informe', 'Informe']].map(([k, n]) => `<button role="tab" aria-selected="${vista === k}" data-v="${k}">${n}</button>`).join('')}</div>
+    ${cuerpo}`;
+  $$('[data-v]', main).forEach((b) => (b.onclick = () => { vAnalisis.v = b.dataset.v; pintar(); }));
+}
+function seccionDoc(bloques, desde, hasta) {
+  const out = []; let dentro = false;
+  for (const b of bloques || []) {
+    if (b.t === 'h1' || b.t === 'h2') { if (desde.test(b.h)) dentro = true; else if (dentro && hasta.test(b.h)) break; }
+    if (dentro) out.push(b);
+  }
+  return out;
+}
+
+// ----------------------------------------------------------------- ajustes
+function vAjustes(main) {
+  cabecera('Ajustes');
+  const a = E.ajustes;
+  const nResp = Object.values(E.intentos).reduce((s, x) => s + x.length, 0);
+  main.innerHTML = `
+    <div class="tarjeta">
+      <div class="campo"><label for="fecha">Fecha del examen (si la hay)</label><input id="fecha" type="date" value="${esc(a.fecha)}"></div>
+      <div class="campo"><label for="horas">Horas de estudio a la semana</label><input id="horas" type="number" inputmode="numeric" min="1" max="80" value="${a.horas}"></div>
+      <div class="campo"><label for="dias">Días de estudio a la semana</label><input id="dias" type="number" inputmode="numeric" min="1" max="7" value="${a.dias || 6}"></div>
+      <div class="campo"><span class="etq">Aspecto</span><div class="opciones-fila">${[['sistema', 'Como el sistema'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([k, n]) => `<button class="chip" data-t="${k}" aria-pressed="${a.tema === k}">${n}</button>`).join('')}</div></div>
+    </div>
+    <div class="seccion"><h2>Sincronización y acceso desde fuera</h2></div>
+    <div class="tarjeta" id="nube"></div>
+    <div class="seccion"><h2>Tu progreso</h2></div>
+    <div class="tarjeta">
+      <p class="suave">${fmt(nResp)} respuestas guardadas en este aparato. Con la sincronización activada se combinan solas con las del otro aparato; si no, puedes exportarlas aquí e importarlas allí.</p>
+      <div class="botones"><button class="boton" id="exp">Exportar progreso</button><label class="boton" for="imp" role="button">Importar progreso</label><input id="imp" type="file" accept="application/json,.json" hidden></div>
+    </div>
+    <div class="seccion"><h2>Abrirla en el iPhone</h2></div>
+    <div class="tarjeta" id="red"><p class="suave" style="margin:0">Con el PC encendido y la Sala de Estudio abierta en él, el iPhone la abre por la misma wifi en esta dirección:</p><p id="red-url" style="font:600 1.15rem var(--sans);margin:10px 0 0;user-select:all;-webkit-user-select:all">—</p></div>
+    <div class="seccion"><h2>Instalar la app</h2></div>
+    <div class="tarjeta doc">
+      <h3 style="margin-top:0">En el PC (Edge o Chrome)</h3>
+      <p>Abre la Sala de Estudio y pulsa el icono de instalar de la barra de direcciones (⊕) o el menú ⋯ → Aplicaciones → Instalar. Queda en el menú Inicio y en el Escritorio, con su propia ventana, y funciona sin conexión.</p>
+      <h3>En el iPhone (Safari)</h3>
+      <p>Abre la dirección de la app, pulsa Compartir (□↑) → «Añadir a pantalla de inicio». Se abre a pantalla completa, como una app.</p>
+    </div>
+    <div class="seccion"><h2>Sobre el contenido</h2></div>
+    <div class="tarjeta peque suave">
+      <p>${fmt(D.preguntas.length)} preguntas reales de 9 convocatorias (2018-2025) con las respuestas de las plantillas oficiales definitivas (las de 2025, exámenes del 23-5-2026 y del 24-7-2026, son del 8-9-2026). Las guías, los esquemas, el chuletario, el plan y el análisis salen de tu carpeta «Análisis Temario C1 Admin Estado». Contenido generado el ${esc(D.generado)}.</p>
+      <p style="margin:0">El examen de 2018 viene de un OCR: alguna opción puede arrastrar restos sueltos del escaneo.</p>
+    </div>
+    <div class="botones" style="margin-top:16px"><button class="boton" id="borrar" style="color:var(--bad)">Borrar el progreso de este aparato</button></div>`;
+  fetch('red.json').then((r) => (r.ok ? r.json() : null)).then((red) => {
+    const el = $('#red-url', main); if (!el) return;
+    if (red && red.ips && red.ips.length) el.textContent = red.ips.map((ip) => `http://${ip}:${red.puerto}`).join('  ·  ');
+    else $('#red', main).hidden = true;
+  }).catch(() => { const r = $('#red', main); if (r) r.hidden = true; });
+  pintarNube($('#nube', main));
+  $('#fecha', main).onchange = (e) => { a.fecha = e.target.value; guardar(); aviso('Fecha guardada'); };
+  $('#horas', main).onchange = (e) => { a.horas = Math.max(1, Math.min(80, +e.target.value || 20)); guardar(); aviso('Horas guardadas'); };
+  $('#dias', main).onchange = (e) => { a.dias = Math.max(1, Math.min(7, +e.target.value || 6)); guardar(); aviso('Días guardados'); };
+  $$('[data-t]', main).forEach((b) => (b.onclick = () => { a.tema = b.dataset.t; guardar(); aplicarTema(); pintar.mantenerScroll = true; pintar(); }));
+  $('#exp', main).onclick = () => {
+    const blob = new Blob([JSON.stringify(E)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const enl = Object.assign(document.createElement('a'), { href: url, download: `sala-estudio-c1-progreso-${hoy()}.json` });
+    document.body.appendChild(enl); enl.click(); enl.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  $('#imp', main).onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const otro = JSON.parse(await f.text());
+      if (!otro || otro.v !== 1) throw new Error('formato');
+      fusionar(otro); guardar(); aviso('Progreso importado y combinado'); pintar();
+    } catch (_) { aviso('Ese archivo no es una copia de la Sala de Estudio'); }
+  };
+  $('#borrar', main).onclick = () => { if (confirm('¿Borrar todo el progreso guardado en este aparato? No se puede deshacer.')) { E = ESTADO_VACIO(); planificador = null; guardar(); aviso('Progreso borrado'); pintar(); } };
+}
+// Dirección de la app publicada (GitHub Pages): funciona fuera de casa y sin conexión.
+const URL_PUBLICA = 'https://ssanchezz-07.github.io/sala-c1/';
+function pintarNube(el, cambiar = false) {
+  if (!el) return;
+  const enPC = ['localhost', '127.0.0.1'].includes(location.hostname);
+  if (NUBE.syncActiva() && !cambiar) {
+    const t = NUBE.ultimaVez();
+    el.innerHTML = `<p style="margin-top:0"><span class="chip ok">Activada</span> Tu progreso se sincroniza cifrado entre el PC y el móvil.</p>
+      <p class="suave peque">${t ? `Última vez: ${new Date(t).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}.` : 'Aún no se ha sincronizado.'} Fuera de casa: <b style="user-select:all;-webkit-user-select:all">${URL_PUBLICA}</b></p>
+      <div class="botones"><button class="boton" id="sync-ya">Sincronizar ahora</button>${enPC ? '<button class="boton" id="sync-cambiar">Cambiar la contraseña</button>' : ''}<button class="boton" id="sync-no">Desactivar en este aparato</button></div>`;
+    $('#sync-ya', el).onclick = () => sincronizarAhora(true);
+    if (enPC) $('#sync-cambiar', el).onclick = () => pintarNube(el, true);
+    $('#sync-no', el).onclick = () => { if (confirm('¿Desactivar la sincronización en este aparato? Tu progreso se queda aquí y en la nube.')) { NUBE.olvidar(); pintarNube(el); } };
+    return;
+  }
+  if (!enPC && !NUBE.publicada()) { el.innerHTML = `<p class="suave" style="margin:0">Se activa desde la app del PC (Ajustes) o en el móvil desde <b>${URL_PUBLICA}</b>.</p>`; return; }
+  el.innerHTML = '<p class="suave" style="margin:0">Comprobando…</p>';
+  NUBE.leerLlave().then((llave) => {
+    const nueva = enPC && (!llave || cambiar);
+    el.innerHTML = `<p style="margin-top:0">${nueva ? 'Elige una contraseña (8 caracteres o más). Con ella el iPhone abre el temario cifrado desde cualquier sitio y tu progreso se sincroniza entre el PC y el móvil. No se guarda en ningún servidor: si la olvidas, crea otra aquí.' : 'Escribe tu contraseña para sincronizar este aparato.'}</p>
+      <form id="f-nube"><div class="campo"><label for="n1">Contraseña</label><input id="n1" type="password" minlength="8" autocomplete="${nueva ? 'new-password' : 'current-password'}" required></div>
+      ${nueva ? '<div class="campo"><label for="n2">Repítela</label><input id="n2" type="password" minlength="8" autocomplete="new-password" required></div>' : ''}
+      <div class="botones"><button class="boton primario" type="submit">${nueva ? 'Crear y activar' : 'Activar'}</button>${cambiar ? '<button class="boton" type="button" id="n-cancelar">Cancelar</button>' : ''}</div>
+      <p id="n-msg" class="suave peque" role="status"></p></form>`;
+    if (cambiar) $('#n-cancelar', el).onclick = () => pintarNube(el);
+    $('#f-nube', el).onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = $('#n-msg', el); const p1 = $('#n1', el).value;
+      if (nueva && p1 !== $('#n2', el).value) { msg.textContent = 'Las dos contraseñas no coinciden.'; return; }
+      msg.textContent = 'Un momento…';
+      try {
+        if (nueva) await NUBE.crearLlave(p1);
+        else { const r = await NUBE.desbloquear(p1); if (r !== 'ok') { msg.textContent = r === 'mal' ? 'Esa no es la contraseña.' : 'Todavía no hay contraseña: créala en la app del PC.'; return; } }
+        await sincronizarAhora(true);
+        pintarNube(el);
+        if (nueva) aviso('Contraseña creada. En cuanto se publique la app, el iPhone podrá entrar con ella');
+      } catch (err) { msg.textContent = String(err.message || err); }
+    };
+  });
+}
+// Versión publicada: la primera vez en cada aparato pide la contraseña que abre el temario cifrado.
+function pedirContrasena() {
+  return new Promise((listo) => {
+    $('#main').innerHTML = `<div class="tarjeta" style="max-width:440px;margin:24px auto">
+      <p class="voz">Sala de Estudio C1</p><h2 style="margin:4px 0 8px">Escribe tu contraseña</h2>
+      <p class="suave">El temario va cifrado. Es la contraseña que elegiste en el PC (Ajustes → Sincronización). Se recuerda en este aparato y, además, sincroniza tu progreso.</p>
+      <form id="f-clave"><div class="campo"><label for="clave">Contraseña</label><input id="clave" type="password" autocomplete="current-password" required></div>
+      <button class="boton primario" type="submit">Entrar</button><p id="clave-msg" class="suave peque" role="status"></p></form></div>`;
+    $('#f-clave').onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = $('#clave-msg'); msg.textContent = 'Comprobando…';
+      const r = await NUBE.desbloquear($('#clave').value).catch(() => 'red');
+      if (r === 'ok') return listo();
+      msg.textContent = r === 'mal' ? 'Esa contraseña no abre el temario. Prueba otra vez.' : r === 'sin-llave' ? 'Aún no has creado la contraseña: hazlo en el PC, en Ajustes → Sincronización y acceso desde fuera.' : 'Sin conexión: hace falta internet la primera vez.';
+    };
+  });
+}
+// Combina dos progresos: une los intentos por fecha y se queda con la tarjeta de repaso más reciente.
+function fusionar(otro) {
+  for (const [id, lista] of Object.entries(otro.intentos || {})) {
+    const vistos = new Set((E.intentos[id] || []).map((x) => x[0]));
+    E.intentos[id] = [...(E.intentos[id] || []), ...lista.filter((x) => !vistos.has(x[0]))].sort((a, b) => a[0] - b[0]).slice(-30);
+  }
+  for (const [id, c] of Object.entries(otro.fsrs || {})) {
+    const m = E.fsrs[id];
+    if (!m || new Date(c.last_review || 0) > new Date(m.last_review || 0)) E.fsrs[id] = c;
+  }
+  for (const [t, v] of Object.entries(otro.vueltas || {})) E.vueltas[t] = { v1: (E.vueltas[t] || {}).v1 || v.v1, v2: (E.vueltas[t] || {}).v2 || v.v2 };
+  const ts = new Set(E.sims.map((s) => s.ts)); E.sims.push(...(otro.sims || []).filter((s) => !ts.has(s.ts))); E.sims.sort((a, b) => a.ts - b.ts);
+  for (const [d, n] of Object.entries(otro.dias || {})) E.dias[d] = Math.max(E.dias[d] || 0, n);
+  E.vistos = Object.assign({}, otro.vistos || {}, E.vistos || {});
+  E.hist = Object.assign({}, otro.hist || {}, E.hist || {});
+  const tsS = new Set((E.sups || []).map((x) => x.ts)); E.sups = [...(E.sups || []), ...(otro.sups || []).filter((x) => !tsS.has(x.ts))].sort((a, b) => a.ts - b.ts);
+  E.hechos = Object.assign({}, otro.hechos || {}, E.hechos || {});
+  if (otro.inicio && (!E.inicio || otro.inicio < E.inicio)) E.inicio = otro.inicio;
+}
+function aplicarTema() {
+  const t = E.ajustes.tema;
+  if (t === 'claro' || t === 'oscuro') document.documentElement.dataset.tema = t; else delete document.documentElement.dataset.tema;
+}
+
+// ----------------------------------------------------------------- teclado (PC)
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const { vista } = ruta();
+  const k = e.key.toLowerCase();
+  if (vista === 'test' && sesion && sesion.i < sesion.ids.length) {
+    const id = sesion.ids[sesion.i];
+    if (!sesion.resp[id] && 'abcd1234'.includes(k) && k) { e.preventDefault(); responder('abcd'.includes(k) ? 'abcd'.indexOf(k) : +k - 1); }
+    else if (sesion.resp[id] && (k === 'enter' || k === 'arrowright' || k === ' ')) { e.preventDefault(); siguiente(); }
+  } else if (vista === 'simulacro' && simu && !simu.fin) {
+    if ('abcd1234'.includes(k) && k) { e.preventDefault(); const b = $$('.op')['abcd'.includes(k) ? 'abcd'.indexOf(k) : +k - 1]; b && b.click(); }
+    else if (k === 'arrowright') $('#sig') && $('#sig').click();
+    else if (k === 'arrowleft') $('#ant') && !$('#ant').disabled && $('#ant').click();
+  }
+});
+
+// ----------------------------------------------------------------- arranque
+async function arrancar() {
+  aplicarTema();
+  pintarNav(ruta().vista);
+  try {
+    if (NUBE.publicada()) {
+      if (!NUBE.tieneClave()) await pedirContrasena();
+      D = await NUBE.leerDatos('contenido');
+    } else {
+      const r = await fetch('data/contenido.json');
+      if (!r.ok) throw new Error(r.status);
+      D = await r.json();
+    }
+  } catch (err) {
+    $('#main').innerHTML = `<div class="vacio"><p><b>No se pudo cargar el contenido.</b></p><p>Comprueba que la app se abre desde su dirección (no como archivo suelto) y vuelve a intentarlo.</p><button class="boton" onclick="location.reload()">Reintentar</button></div>`;
+    return;
+  }
+  D.preguntas.forEach((q) => { Q[q.id] = aplicarHoy(q); (PT[q.tema] = PT[q.tema] || []).push(q.id); });
+  D.temas.forEach((t) => (T[t.id] = t));
+  D.convocatorias.forEach((c) => (CONV[c.id] = c));
+  pintar();
+  sincronizarAhora();
+  cargarTemario().then(() => { if (['inicio', 'tema', 'temas', 'plan', 'preparador'].includes(ruta().vista)) { pintar.mantenerScroll = true; pintar(); } });
+}
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+arrancar();
