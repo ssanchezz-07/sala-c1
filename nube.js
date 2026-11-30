@@ -37,14 +37,55 @@ const NUBE = (() => {
   const publicada = () => /\.github\.io$/.test(location.hostname) || localStorage.getItem('c1.probar.publicada') === '1';
   const tieneClave = () => !!localStorage.getItem(K.cont);
 
+  // La llave (la clave del contenido envuelta con la contraseña) está en data/llave.json; si la contraseña se creó
+  // en el móvil con el código de alta y aún no se ha publicado, está en Supabase (no es secreta: sin contraseña no abre nada).
+  async function idLlave() {
+    const base = 'sala-estudio-c1/llave/' + (localStorage.getItem('c1.probar.publicada') === '1' && !/\.github\.io$/.test(location.hostname) ? 'prueba' : 'v1');
+    return 'salac1-' + hex(await crypto.subtle.digest('SHA-256', te.encode(base))).slice(0, 56);
+  }
   async function leerLlave() {
     const r = await fetch('data/llave.json', { cache: 'no-store' }).catch(() => null);
-    return r && r.status === 200 ? r.json() : null;   // 204 en el PC: aún no hay contraseña
+    if (r && r.status === 200) return r.json();   // 204 en el PC: aún no hay contraseña
+    try {
+      const filas = await rpc('leer_resumen', { p_id: await idLlave(), p_version: 0 });
+      return filas && filas.length ? JSON.parse(filas[0].datos) : null;
+    } catch (_) { return null; }
+  }
+  async function leerAlta() {
+    const r = await fetch('data/alta.json', { cache: 'no-store' }).catch(() => null);
+    return r && r.status === 200 ? r.json() : null;
+  }
+  const normalizar = (codigo) => codigo.toUpperCase().replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g, '');
+  // Primera vez desde el móvil: el código de alta abre la clave del contenido y la contraseña nueva la vuelve a cerrar.
+  async function darDeAlta(codigo, contrasena) {
+    const alta = await leerAlta();
+    if (!alta) return 'sin-alta';
+    let raw;
+    try {
+      raw = await descifrar(await derivar(normalizar(codigo), deB64(alta.sal), alta.vueltas), Uint8Array.from([...deB64(alta.iv), ...deB64(alta.k)]));
+    } catch (_) { return 'mal-codigo'; }
+    const llave = await envolver(raw, contrasena);
+    const id = await idLlave();
+    let v = await rpc('guardar_si_version', { p_id: id, p_datos: JSON.stringify(llave), p_version: 0 });
+    if (v === -1) {   // ya había una llave (otro intento): se sustituye, porque quien tiene el código de alta puede
+      const filas = await rpc('leer_resumen', { p_id: id, p_version: 0 });
+      v = await rpc('guardar_si_version', { p_id: id, p_datos: JSON.stringify(llave), p_version: filas[0].version });
+    }
+    if (!(v > 0)) throw new Error('No se pudo guardar la llave en la nube');
+    localStorage.setItem(K.cont, aB64(raw));
+    await prepararSync(contrasena);
+    return 'ok';
+  }
+  async function envolver(raw, contrasena) {
+    const sal = crypto.getRandomValues(new Uint8Array(16));
+    const vueltas = 310000;
+    const env = await cifrar(await derivar(contrasena, sal, vueltas), raw);
+    return { v: 1, sal: aB64(sal), vueltas, iv: aB64(env.slice(0, 12)), k: aB64(env.slice(12)) };
   }
   // Comprueba la contraseña con la llave: si abre, recuerda en este aparato la clave del contenido y la de sincronizar.
   async function desbloquear(contrasena) {
     const llave = await leerLlave();
-    if (!llave) return 'sin-llave';
+    if (!llave) return (await leerAlta()) ? 'alta' : 'sin-llave';
     try {
       const kek = await derivar(contrasena, deB64(llave.sal), llave.vueltas);
       const raw = await descifrar(kek, Uint8Array.from([...deB64(llave.iv), ...deB64(llave.k)]));
@@ -63,10 +104,7 @@ const NUBE = (() => {
     const r = await fetch('privado/clave', { headers: { 'X-Sala': '1' } });
     if (!r.ok) throw new Error('Solo se puede hacer desde la app del PC');
     const raw = deB64((await r.json()).k);
-    const sal = crypto.getRandomValues(new Uint8Array(16));
-    const vueltas = 310000;
-    const env = await cifrar(await derivar(contrasena, sal, vueltas), raw);
-    const llave = { v: 1, sal: aB64(sal), vueltas, iv: aB64(env.slice(0, 12)), k: aB64(env.slice(12)) };
+    const llave = await envolver(raw, contrasena);
     const w = await fetch('privado/llave', { method: 'POST', headers: { 'X-Sala': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(llave) });
     if (!w.ok) throw new Error('No se pudo guardar la llave');
     localStorage.setItem(K.cont, aB64(raw));
@@ -134,5 +172,5 @@ const NUBE = (() => {
     return enCurso;
   }
 
-  return { publicada, tieneClave, desbloquear, leerDatos, crearLlave, leerLlave, syncActiva, prepararSync, sincronizar, olvidar, ultimaVez };
+  return { publicada, tieneClave, desbloquear, leerDatos, crearLlave, leerLlave, leerAlta, darDeAlta, syncActiva, prepararSync, sincronizar, olvidar, ultimaVez };
 })();

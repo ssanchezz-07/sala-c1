@@ -1372,6 +1372,30 @@ function pintarNube(el, cambiar = false) {
 }
 // Versión publicada: la primera vez en cada aparato pide la contraseña que abre el temario cifrado.
 function pedirContrasena() {
+  return NUBE.leerLlave().then(async (llave) => (!llave && (await NUBE.leerAlta()) ? pedirAlta() : pedirContrasenaNormal()));
+}
+// Primera vez, desde el móvil: código de alta de un solo uso + contraseña nueva (que no sale del aparato).
+function pedirAlta() {
+  return new Promise((listo) => {
+    $('#main').innerHTML = `<div class="tarjeta" style="max-width:440px;margin:24px auto">
+      <p class="voz">Sala de Estudio C1</p><h2 style="margin:4px 0 8px">Crea tu contraseña</h2>
+      <p class="suave">Escribe el código de alta que te dio Claude y elige tu contraseña (8 caracteres o más). Con ella entrarás en este y en otros aparatos, y se sincronizará tu progreso. No sale de este móvil.</p>
+      <form id="f-alta"><div class="campo"><label for="a-cod">Código de alta</label><input id="a-cod" autocapitalize="characters" autocorrect="off" autocomplete="one-time-code" spellcheck="false" required></div>
+      <div class="campo"><label for="a-p1">Contraseña nueva</label><input id="a-p1" type="password" minlength="8" autocomplete="new-password" required></div>
+      <div class="campo"><label for="a-p2">Repítela</label><input id="a-p2" type="password" minlength="8" autocomplete="new-password" required></div>
+      <button class="boton primario" type="submit">Crear y entrar</button><p id="a-msg" class="suave peque" role="status"></p></form></div>`;
+    $('#f-alta').onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = $('#a-msg'); const p1 = $('#a-p1').value;
+      if (p1 !== $('#a-p2').value) { msg.textContent = 'Las dos contraseñas no coinciden.'; return; }
+      msg.textContent = 'Un momento…';
+      const r = await NUBE.darDeAlta($('#a-cod').value, p1).catch(() => 'red');
+      if (r === 'ok') return listo();
+      msg.textContent = r === 'mal-codigo' ? 'Ese código no es correcto: revísalo (no lleva 0, O, 1, I ni L).' : r === 'sin-alta' ? 'El código de alta ya no está activo.' : 'Sin conexión o error al guardar: inténtalo de nuevo.';
+    };
+  });
+}
+function pedirContrasenaNormal() {
   return new Promise((listo) => {
     $('#main').innerHTML = `<div class="tarjeta" style="max-width:440px;margin:24px auto">
       <p class="voz">Sala de Estudio C1</p><h2 style="margin:4px 0 8px">Escribe tu contraseña</h2>
