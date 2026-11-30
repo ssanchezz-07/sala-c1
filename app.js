@@ -24,6 +24,7 @@ const ICONOS = {
   simulacro: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9.5 2h5"/>',
   plan: '<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
   chuletario: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  leyes: '<path d="M12 3.5v17M7.5 20.5h9M4.5 7h15"/><path d="M4.5 7 2 13a2.5 2.5 0 0 0 5 0L4.5 7M19.5 7 17 13a2.5 2.5 0 0 0 5 0l-2.5-6"/>',
   analisis: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   mas: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
@@ -66,6 +67,12 @@ function cargarTemario() {
 // de un cambio de ley posterior al examen; no cambia la corrección.
 function aplicarHoy(q) {
   return q;
+}
+// Enunciado con el formato que el examen da por visto (cursiva, espaciado, superíndices), transcrito en extraer.py (FORMATO).
+function enunHTML(q) {
+  let h = esc(q.enun);
+  for (const [t, html] of q.formato || []) h = h.replace(esc(t), html);
+  return h;
 }
 const esBuena = (q, i) => (q.validas ? q.validas.includes(i) : i === q.ok);
 const noCuenta = (q) => q.anulada || q.desfasada;
@@ -388,11 +395,11 @@ function chipEstado(x) {
 const NAV = [
   ['inicio', 'Inicio', '#/'], ['preparador', 'Preparador', '#/preparador'], ['temas', 'Temas', '#/temas'], ['practicar', 'Test', '#/practicar'],
   ['simulacro', 'Simulacro', '#/simulacro'], ['supuesto', 'Supuestos', '#/supuesto'], ['repaso', 'Repaso', '#/repaso'], ['plan', 'Plan', '#/plan'],
-  ['chuletario', 'Chuletario', '#/chuletario'], ['analisis', 'Análisis', '#/analisis'], ['ajustes', 'Ajustes', '#/ajustes'],
+  ['chuletario', 'Chuletario', '#/chuletario'], ['leyes', 'Leyes', '#/leyes'], ['analisis', 'Análisis', '#/analisis'], ['ajustes', 'Ajustes', '#/ajustes'],
 ];
 const PESTANAS = ['inicio', 'temas', 'practicar', 'repaso', 'mas'];
 function pintarNav(actual) {
-  const grupo = { simulacro: 'practicar', plan: 'mas', chuletario: 'mas', analisis: 'mas', ajustes: 'mas', tema: 'temas', test: 'practicar', mas: 'mas', preparador: 'inicio', supuesto: 'practicar' };
+  const grupo = { simulacro: 'practicar', plan: 'mas', chuletario: 'mas', leyes: 'mas', analisis: 'mas', ajustes: 'mas', tema: 'temas', test: 'practicar', mas: 'mas', preparador: 'inicio', supuesto: 'practicar' };
   $('#nav-lateral').innerHTML = NAV.map(([k, n, h], i) =>
     `${i === 7 ? '<div class="lateral-sep"></div>' : ''}<a class="enlace-lateral" href="${h}" ${(actual === k || (actual === 'tema' && k === 'temas') || (actual === 'test' && k === 'practicar')) ? 'aria-current="page"' : ''}>${icono(k)}<span>${n}</span></a>`).join('');
   const sel = grupo[actual] || actual;
@@ -423,7 +430,7 @@ function pintar() {
   if (!D) return;
   const { vista, args } = ruta();
   if (vista !== 'simulacro' && relojId) { clearInterval(relojId); relojId = null; }
-  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
+  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, leyes: vLeyes, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
   const f = vistas[vista] || vInicio;
   pintarNav(vista);
   const main = $('#main');
@@ -432,6 +439,9 @@ function pintar() {
   if (!pintar.mantenerScroll) window.scrollTo(0, 0);
   pintar.mantenerScroll = false;
 }
+// Ruta de la que se viene: si se abre una ley desde una explicación o un tema, «atrás» devuelve allí.
+let rutaPrevia = '';
+window.addEventListener('hashchange', (e) => { try { rutaPrevia = new URL(e.oldURL).hash; } catch (_) { rutaPrevia = ''; } });
 window.addEventListener('hashchange', pintar);
 window.addEventListener('scroll', () => $('#cabecera').classList.toggle('con-borde', window.scrollY > 4), { passive: true });
 
@@ -660,7 +670,7 @@ function saludo() {
 
 function vMas(main) {
   cabecera('Más');
-  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
+  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
     .map(([k, n, s]) => `<a class="fila-tema" href="#/${k}" style="grid-template-columns:34px 1fr auto"><span class="pestana" style="padding:0;color:var(--accent)">${icono(k)}</span><span><span class="t">${n}</span><span class="sub">${s}</span></span><span class="suave">›</span></a>`).join('')}</div>`;
 }
 
@@ -712,6 +722,7 @@ function vTema(main, [tid, pest, ancla]) {
         <div class="cifra"><b class="num">${e.vistas ? pct(e.bien, e.vistas) : '—'}</b><span>tus aciertos (${e.vistas}/${e.total} vistas)</span></div>
       </div>
       <p style="margin-top:12px">${chipPrioridad(t)} <span class="suave">${esc(t.nivel_txt || '')}</span></p>
+      ${leyesTema(t)}
       <div class="tarjeta" style="margin-top:12px">
         <h3>Practicar este tema</h3>
         <div class="botones">
@@ -733,7 +744,7 @@ function vTema(main, [tid, pest, ancla]) {
     if (!TD) { cuerpo = '<p class="vacio">Cargando el temario…</p>'; cargarTemario().then(() => { if (ruta().vista === 'tema') { pintar.mantenerScroll = true; pintar(); } }); }
     else if (!TD.temas[tid]) cuerpo = '<p class="vacio">Este tema no está en el temario de Daniel Rodríguez.</p>';
     else {
-      cuerpo = `${avisoReciente}${resumenApartados(tid)}<p class="suave peque">Temario de Daniel Rodríguez Oposiciones · fase ${TD.temas[tid].fase} de 10${TD.temas[tid].estrella ? ' · tema estrella' : ''}. Lo que haya cambiado por ley después de su edición va corregido en amarillo.</p>${temarioHTML(tid)}`;
+      cuerpo = `${avisoReciente}${leyesTema(t)}${resumenApartados(tid)}<p class="suave peque">Temario de Daniel Rodríguez Oposiciones · fase ${TD.temas[tid].fase} de 10${TD.temas[tid].estrella ? ' · tema estrella' : ''}. Lo que haya cambiado por ley después de su edición va corregido en amarillo.</p>${temarioHTML(tid)}`;
       if (ancla) setTimeout(() => { const el = document.getElementById(`ap-${ancla}`); if (el) { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); } }, 30);
     }
   } else if (pest === 'guia') cuerpo = avisoReciente + bloquesDoc(D.documentos[`guia:${tid}`]);
@@ -743,7 +754,7 @@ function vTema(main, [tid, pest, ancla]) {
       <div class="lista">${ids.slice().sort((a, b) => Q[b].conv.localeCompare(Q[a].conv)).map((id) => {
         const q = Q[id]; const u = ultimo(id);
         return `<details class="caso" style="border:0;border-top:1px solid var(--line);border-radius:0;margin:0"><summary style="color:var(--ink);font-weight:500">${u ? (u[2] ? '<span class="chip ok">✓</span> ' : '<span class="chip mal">✗</span> ') : ''}${esc(q.enun.length > 150 ? q.enun.slice(0, 150) + '…' : q.enun)}<br><span class="suave peque">${esc(convNombre(q.conv))} · ${PARTE[q.parte]}${q.reserva ? ' (reserva)' : ''} · n.º ${q.n}</span></summary>
-          <div class="texto">${q.enun.length > 150 ? `<p>${esc(q.enun)}</p>` : ''}<ol class="ops" style="gap:6px">${q.ops.map((o, i) => `<li class="op ${esBuena(q, i) ? 'bien' : ''}" style="cursor:default"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></li>`).join('')}</ol>
+          <div class="texto">${q.enun.length > 150 ? `<p>${enunHTML(q)}</p>` : ''}<ol class="ops" style="gap:6px">${q.ops.map((o, i) => `<li class="op ${esBuena(q, i) ? 'bien' : ''}" style="cursor:default"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></li>`).join('')}</ol>
           ${q.anulada ? '<p class="nota-aviso"><b>Anulada</b> por el tribunal en la plantilla definitiva.</p>' : ''}${q.sin_plantilla ? '<p class="nota-aviso"><b>Sin plantilla:</b> no hay plantilla oficial de esta convocatoria entre tus archivos.</p>' : ''}${q.exp ? explicacionHTML(q) : ''}</div></details>`;
       }).join('')}</div>`;
   }
@@ -835,7 +846,7 @@ function pintarPregunta(main) {
       <div class="q-meta">${metaPregunta(q)}</div>
       ${casoSupuesto(q)}
       ${q.encadenada ? '<p class="suave peque">Pregunta encadenada: se apoya en el caso y en las preguntas anteriores del supuesto.</p>' : ''}
-      <p class="q-enun">${esc(q.enun)}</p>
+      <p class="q-enun">${enunHTML(q)}</p>
       <ol class="ops">${q.ops.map((o, i) => {
         let cls = '';
         if (r) cls = esBuena(q, i) ? 'bien' : i === r.elegida ? 'mal' : '';
@@ -872,10 +883,12 @@ function siguiente() { sesion.i++; pintarPregunta($('#main')); window.scrollTo(0
 // Tras un fallo: cuántas veces la has fallado, si el tribunal la repite y dónde lo explica tu material.
 // Explicación de la respuesta oficial, con la cita literal de la norma o del temario (tools/explicar.py).
 const ESTADO_EXP = { verificada: ['Comprobada con la fuente', 'ok'], parcial: ['Deducida de las fuentes', 'p2'], sin_fuente: ['Sin fuente exacta', 'aviso'], discrepa: ['Ojo: la fuente vigente dice otra cosa', 'mal'] };
-// «Ley X, artículo N — https://…» → nombre de la fuente + enlace a la página oficial
-function refHTML(r) {
+// «Ley X, artículo N — https://…» → nombre de la fuente + enlace a la página oficial.
+// ley («BOE-A-…#a21», de tools/leyes.py): enlace al artículo dentro de la app, en la sección Leyes.
+function refHTML(r, ley) {
   const m = /^(.*?)\s*—\s*(https?:\/\/\S+)\s*$/.exec(r || '');
-  return m ? `${esc(m[1])} · <a href="${esc(m[2])}" target="_blank" rel="noopener">ver la fuente</a>` : esc(r || '');
+  const leer = ley && ley.includes('#') ? ` · <a class="leer-art" href="#/leyes/${ley.split('#').map(esc).join('/')}">Leer el artículo</a>` : '';
+  return (m ? `${esc(m[1])} · <a href="${esc(m[2])}" target="_blank" rel="noopener">ver la fuente</a>` : esc(r || '')) + leer;
 }
 // Ley cambiada después del examen (exp.hoy con motivo «ley»): lo que valía en ESE examen y lo que vale para el PRÓXIMO.
 function avisoLeyHTML(q) {
@@ -902,8 +915,8 @@ function explicacionHTML(q) {
   const [cuerpo, prueba] = x.texto.split(/\s*Pruébalo en tu PC:\s*/);
   return `<div class="tarjeta explicacion">${avisoLeyHTML(q)}<p class="voz">${titulo}</p><p>${esc(cuerpo)}</p>
     ${prueba ? `<p class="pruebalo"><b>Pruébalo en tu PC</b>${esc(prueba)}</p>` : ''}
-    ${x.cita ? `<blockquote>${esc(x.cita)}<cite>${refHTML(x.ref)}</cite></blockquote>` : x.ref ? `<p class="suave peque">Fuente: ${refHTML(x.ref)}</p>` : ''}
-    ${x.cita2 ? `<blockquote>${esc(x.cita2)}<cite>${refHTML(x.ref2)}</cite></blockquote>` : ''}
+    ${x.cita ? `<blockquote>${esc(x.cita)}<cite>${refHTML(x.ref, x.ley)}</cite></blockquote>` : x.ref ? `<p class="suave peque">Fuente: ${refHTML(x.ref, x.ley)}</p>` : ''}
+    ${x.cita2 ? `<blockquote>${esc(x.cita2)}<cite>${refHTML(x.ref2, x.ley2)}</cite></blockquote>` : ''}
     ${desc.length ? `<details class="descartes"><summary>Por qué no las otras</summary><ul>${desc.map(([l, m]) => `<li><b>${l})</b> ${esc(m)}</li>`).join('')}</ul></details>` : ''}
     ${x.nota ? `<p class="nota-aviso">${esc(x.nota)}</p>` : ''}
     <p class="peque" style="margin:8px 0 0"><span class="chip ${cls}">${etq}</span></p></div>`;
@@ -1050,7 +1063,7 @@ function pintarSimu(main) {
     <div class="q">
       <div class="q-meta"><span class="chip">${PARTE[q.parte]}${q.reserva ? ' · reserva' : ''}</span><span class="num">Pregunta ${q.n} · ${Object.keys(s.resp).length}/${s.ids.length} contestadas</span></div>
       ${vistazo}${casoSupuesto(q, esSup && s.i === 0)}
-      <p class="q-enun">${esc(q.enun)}</p>
+      <p class="q-enun">${enunHTML(q)}</p>
       <ol class="ops">${q.ops.map((o, i) => `<li><button class="op ${r === i ? 'elegida' : ''}" data-i="${i}"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></button></li>`).join('')}</ol>
     </div>
     <div class="barra-q">
@@ -1112,7 +1125,7 @@ function pintarResultadoSimu(main) {
     <div class="botones" style="margin-top:16px"><button class="boton primario" id="otro">${s.modo === 'supuesto' ? 'Otro supuesto' : 'Otro simulacro'}</button></div>`;
   $$('[data-rev]', main).forEach((b) => (b.onclick = () => {
     const q = Q[b.dataset.rev]; const r = s.resp[q.id];
-    $('#revision', main).innerHTML = `<div class="tarjeta"><div class="q-meta">${metaPregunta(q)}</div>${casoSupuesto(q)}<p class="q-enun">${esc(q.enun)}</p><ol class="ops">${q.ops.map((o, i) => `<li><div class="op ${esBuena(q, i) ? 'bien' : i === r ? 'mal' : ''}"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></div></li>`).join('')}</ol>${q.ok !== null && (!q.academia || q.exp) ? explicacionHTML(q) : ''}${q.avisos && !q.exp ? q.avisos.map(seccionNovedad).join('') : ''}</div>`;
+    $('#revision', main).innerHTML = `<div class="tarjeta"><div class="q-meta">${metaPregunta(q)}</div>${casoSupuesto(q)}<p class="q-enun">${enunHTML(q)}</p><ol class="ops">${q.ops.map((o, i) => `<li><div class="op ${esBuena(q, i) ? 'bien' : i === r ? 'mal' : ''}"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></div></li>`).join('')}</ol>${q.ok !== null && (!q.academia || q.exp) ? explicacionHTML(q) : ''}${q.avisos && !q.exp ? q.avisos.map(seccionNovedad).join('') : ''}</div>`;
     $('#revision', main).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
   $('#otro', main).onclick = () => { const sup = s.modo === 'supuesto'; simu = null; if (sup) location.hash = '#/supuesto'; else pintar(); };
@@ -1207,6 +1220,173 @@ function vChuletario(main) {
   $('#tapar', main).onclick = () => { st.tapar = !st.tapar; $('#tapar', main).setAttribute('aria-pressed', st.tapar); pintarRes(); };
   pintarRes();
 }
+
+// ----------------------------------------------------------------- leyes (texto vigente del BOE)
+// data/leyes.json (tools/leyes.py): las normas del Código del BOE con su texto consolidado de hoy y, en cada
+// artículo, las preguntas de examen que lo citan. Pesa varios MB: se carga al usarlo y el service worker lo
+// guarda entonces. Es texto público del BOE, así que no va cifrado.
+let LEYES = null, _cargandoLeyes = null;
+function cargarLeyes() {
+  if (LEYES) return Promise.resolve(LEYES);
+  if (!_cargandoLeyes) _cargandoLeyes = fetch('data/leyes.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((l) => {
+    l.porId = {}; l.normas.forEach((n) => (l.porId[n.id] = n));
+    LEYES = l; return l;
+  }).catch(() => { _cargandoLeyes = null; return null; });
+  return _cargandoLeyes;
+}
+const fechaBOE = (f) => (f && f.length >= 8 ? `${f.slice(6, 8)}-${f.slice(4, 6)}-${f.slice(0, 4)}` : '—');
+const nPreg = (k) => `${k} ${k === 1 ? 'pregunta' : 'preguntas'}`;
+// Acceso desde el tema: las normas que más citan sus preguntas (t.leyes, de tools/leyes.py).
+function leyesTema(t) {
+  if (!t.leyes || !t.leyes.length) return '';
+  return `<p class="leyes-tema"><span class="suave peque">Empieza por el texto legal:</span>${t.leyes.map(([id, c, k]) => `<a class="chip" href="#/leyes/${esc(id)}" title="${nPreg(k)} de este tema la citan">${esc(c)} · ${k} preg.</a>`).join('')}</p>`;
+}
+
+function vLeyes(main, [id, bloque]) {
+  // Volver: si se entra en una norma desde fuera (una explicación, un tema), la flecha devuelve allí.
+  // Al acabar un test lanzado desde un artículo se vuelve a él y se conserva ese origen.
+  const deSuTest = rutaPrevia === '#/test/sesion' && sesion && sesion.volver === location.hash;
+  if (!/^#\/leyes/.test(rutaPrevia) && !deSuTest) vLeyes.origen = id && rutaPrevia ? rutaPrevia : null;
+  if (!LEYES) {
+    cabecera('Leyes', { atras: id ? vLeyes.origen || '#/leyes' : null });
+    main.innerHTML = '<p class="vacio">Cargando el texto de las leyes…</p>';
+    cargarLeyes().then((l) => {
+      if (ruta().vista !== 'leyes') return;
+      if (l) { pintar.mantenerScroll = true; pintar(); return; }
+      main.innerHTML = '<div class="vacio"><p><b>No se pudo cargar el texto de las leyes.</b></p><p>La primera vez hace falta conexión; después queda guardado en el aparato.</p><button class="boton" id="otra-vez">Reintentar</button></div>';
+      $('#otra-vez', main).onclick = () => pintar();
+    });
+    return;
+  }
+  if (id) return vNorma(main, id, bloque);
+  cabecera('Leyes');
+  const st = vLeyes.st || (vLeyes.st = { q: '', orden: 'codigo' });
+  main.innerHTML = `
+    <input class="buscador" id="bus" type="search" placeholder="Buscar: silencio, recurso de alzada, 15 días…" value="${esc(st.q)}" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar en el texto de las leyes">
+    <div id="res"></div>`;
+  const pintarRes = () => {
+    const q = st.q.trim();
+    $('#res', main).innerHTML = sinTildes(q).replace(/\s+/g, '').length >= 3 ? resultadosLeyes(q) : listaNormas(st);
+    $$('[data-o]', main).forEach((b) => (b.onclick = () => { st.orden = b.dataset.o; pintarRes(); }));
+  };
+  let espera = null;
+  $('#bus', main).oninput = (e) => { st.q = e.target.value; clearTimeout(espera); espera = setTimeout(pintarRes, 160); };
+  pintarRes();
+}
+function listaNormas(st) {
+  const total = LEYES.normas.reduce((s, n) => s + n.a.length, 0);
+  const normas = st.orden === 'cae' ? LEYES.normas.slice().sort((a, b) => (b.q || 0) - (a.q || 0) || a.o - b.o) : LEYES.normas;
+  return `<p class="suave peque" style="margin:10px 0 8px">Texto vigente del BOE (legislación consolidada) de las ${LEYES.normas.length} normas del Código del opositor: ${fmt(total)} artículos. A la derecha, las preguntas de examen que citan sus artículos.</p>
+    <div class="opciones-fila" role="group" aria-label="Ordenar">${[['codigo', 'Orden del Código'], ['cae', 'Lo que más cae']].map(([k, n]) => `<button class="chip" data-o="${k}" aria-pressed="${st.orden === k}">${n}</button>`).join('')}</div>
+    <div class="lista" style="margin-top:10px">${normas.map((n) => `<a class="fila-tema fila-ley" href="#/leyes/${esc(n.id)}">
+      <span><span class="t">${esc(n.c)}</span><span class="nombre">${esc(n.n)}</span><span class="sub">${n.a.length} ${n.a.length === 1 ? 'artículo' : 'artículos'}${n.cod ? ' · texto del Código' : ''}</span></span>
+      <span class="peso${n.q ? '' : ' suave'}">${n.q || 0}<small>${n.q === 1 ? 'pregunta' : 'preguntas'}</small></span></a>`).join('')}</div>`;
+}
+// Buscador: en todas las normas a la vez, sin tildes ni mayúsculas, con todas las palabras. Como mucho 50 resultados.
+let _textoLeyes = null;
+function textoLeyes() {
+  if (!_textoLeyes) _textoLeyes = LEYES.normas.flatMap((n) => n.a.map((a) => ({ n, a, tit: sinTildes(`${a.n} ${a.t || ''}`), txt: sinTildes(a.p.join('\n')) })));
+  return _textoLeyes;
+}
+function resultadosLeyes(q) {
+  const frase = sinTildes(q).replace(/\s+/g, ' ').trim();
+  const pals = [...new Set(frase.split(' '))];
+  const hall = [];
+  for (const x of textoLeyes()) {
+    if (!pals.every((w) => x.tit.includes(w) || x.txt.includes(w))) continue;
+    hall.push([(x.tit.includes(frase) ? 8 : 0) + (pals.every((w) => x.tit.includes(w)) ? 4 : 0) + (x.txt.includes(frase) ? 2 : 0), x]);
+  }
+  if (!hall.length) return '<p class="vacio">Nada con esa búsqueda en el texto de las leyes.</p>';
+  hall.sort((a, b) => b[0] - a[0] || (b[1].a.q || 0) - (a[1].a.q || 0));
+  const marcar = pals.filter((w) => w.length >= 3).length ? pals.filter((w) => w.length >= 3) : pals;
+  return `<p class="suave peque" style="margin:10px 0 8px">${hall.length > 50 ? `${fmt(hall.length)} artículos; aquí los 50 primeros. Añade otra palabra para afinar.` : `${hall.length} ${hall.length === 1 ? 'artículo' : 'artículos'}.`} Primero, los que lo dicen en el título y los que más caen.</p>
+    <div class="lista">${hall.slice(0, 50).map(([, { n, a }]) => `<a class="fila-tema fila-ley res" href="#/leyes/${esc(n.id)}/${esc(a.b)}">
+      <span><span class="t">${esc(n.c)} · ${esc(a.n)}</span>${a.t ? `<span class="art-t">${resaltar(a.t, marcar)}</span>` : ''}<span class="trozo">${trozo(a, frase, pals, marcar)}</span>
+      ${a.q ? `<span class="sub">${chipCae(a.q)}</span>` : ''}</span></a>`).join('')}</div>`;
+}
+// Trozo del párrafo donde aparece lo buscado, con lo buscado en <mark>.
+function trozo(a, frase, pals, marcar) {
+  const ns = a.p.map(sinTildes);
+  let i = ns.findIndex((p) => p.includes(frase));
+  if (i < 0) { let mejor = 0; ns.forEach((p, k) => { const c = pals.filter((w) => p.includes(w)).length; if (c > mejor) { mejor = c; i = k; } }); }
+  if (i < 0) { const p = a.p[0] || ''; return esc(p.length > 170 ? p.slice(0, 170) + '…' : p); }
+  const p = a.p[i], np = ns[i];
+  let pos = np.indexOf(frase);
+  if (pos < 0) pos = Math.min(...pals.map((w) => np.indexOf(w)).filter((x) => x >= 0));
+  let ini = Math.max(0, pos - 70), fin = Math.min(p.length, pos + 170);
+  if (ini > 0) ini = p.indexOf(' ', ini) + 1 || ini;
+  if (fin < p.length) fin = p.lastIndexOf(' ', fin) > pos ? p.lastIndexOf(' ', fin) : fin;
+  return (ini > 0 ? '…' : '') + resaltar(p.slice(ini, fin), marcar) + (fin < p.length ? '…' : '');
+}
+function resaltar(txt, pals) {
+  const n = sinTildes(txt);
+  if (n.length !== txt.length) return esc(txt);   // sin correspondencia letra a letra: mejor sin marcar
+  const marcas = [];
+  for (const w of pals) for (let i = n.indexOf(w); w && i >= 0; i = n.indexOf(w, i + w.length)) marcas.push([i, i + w.length]);
+  marcas.sort((a, b) => a[0] - b[0]);
+  const unidas = [];
+  for (const m of marcas) { const u = unidas[unidas.length - 1]; if (u && m[0] <= u[1]) u[1] = Math.max(u[1], m[1]); else unidas.push(m.slice()); }
+  let html = '', k = 0;
+  for (const [a, b] of unidas) { html += `${esc(txt.slice(k, a))}<mark>${esc(txt.slice(a, b))}</mark>`; k = b; }
+  return html + esc(txt.slice(k));
+}
+const chipCae = (q) => `<span class="chip ${q >= 5 ? 'p1' : q >= 2 ? 'p2' : ''}">Cae en ${nPreg(q)}</span>`;
+
+// Una norma: sus artículos plegados; #/leyes/<BOE>/<bloque> abre ese artículo y lo pone a la vista.
+function vNorma(main, id, bloque) {
+  const n = LEYES.porId[id];
+  if (!n) { location.hash = '#/leyes'; return; }
+  cabecera(n.c, { atras: vLeyes.origen || '#/leyes' });
+  const st = vNorma.st || (vNorma.st = { solo: false });
+  const destino = bloque ? n.a.find((a) => a.b === bloque) : null;
+  const nCaen = n.a.filter((a) => a.q).length;
+  const solo = st.solo && nCaen > 0 && (!destino || destino.q);
+  main.innerHTML = `
+    <h2 class="titulo-ley">${esc(n.n)}</h2>
+    <p class="suave peque">${n.cod ? 'Texto del Código del BOE (junio de 2026): esta norma no está en la API de legislación consolidada.' : `Texto vigente · última actualización en el BOE: ${fechaBOE(n.f)}`} · ${n.a.length} ${n.a.length === 1 ? 'artículo' : 'artículos'} del Código · <a href="https://www.boe.es/buscar/act.php?id=${esc(n.id)}" target="_blank" rel="noopener">Ver en boe.es</a></p>
+    ${nCaen ? `<div class="opciones-fila" style="margin:4px 0 12px;align-items:center"><button class="chip" id="solo" aria-pressed="${solo}">Solo los que caen (${nCaen})</button><span class="suave peque">${nPreg(n.q)} de examen citan esta norma</span></div>` : '<p class="suave peque">Ninguna pregunta de examen de 2018-2025 cita expresamente sus artículos.</p>'}
+    <div class="arts">${n.a.filter((a) => !solo || a.q).map((a) => articuloHTML(n, a, a === destino)).join('')}</div>`;
+  if ($('#solo', main)) $('#solo', main).onclick = () => { st.solo = !st.solo; if (st.solo && destino && !destino.q) history.replaceState(null, '', `#/leyes/${n.id}`); pintar.mantenerScroll = true; pintar(); };
+  // el cuerpo de cada artículo se pinta al abrirlo (la LOPJ tiene más de 700)
+  $('.arts', main).addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d.matches || !d.matches('details.art') || !d.open) return;
+    const c = $('.art-cuerpo', d);
+    if (!c.dataset.ok) { c.innerHTML = cuerpoArticulo(n, n.a.find((a) => a.b === d.dataset.b)); c.dataset.ok = '1'; }
+    history.replaceState(null, '', `#/leyes/${n.id}/${d.dataset.b}`);
+  }, true);
+  if (destino) setTimeout(() => { const el = document.getElementById(`art-${destino.b}`); if (el) el.scrollIntoView({ block: 'start' }); }, 30);
+}
+function articuloHTML(n, a, abierto) {
+  const mod = a.m && a.f >= '20250101';   // cambiado por otra norma en 2025 o 2026
+  const chips = (a.q ? chipCae(a.q) : '') + (mod ? `<span class="chip aviso">Modificado el ${fechaBOE(a.f)}</span>` : '') + (a.cod && !n.cod ? '<span class="chip">Texto del Código</span>' : '');
+  return `<details class="art" id="art-${esc(a.b)}" data-b="${esc(a.b)}"${abierto ? ' open' : ''}><summary><span class="art-n">${esc(a.n)}</span>${a.t ? `<span class="art-t">${esc(a.t)}</span>` : ''}${chips ? `<span class="art-chips">${chips}</span>` : ''}</summary>
+    <div class="art-cuerpo"${abierto ? ' data-ok="1"' : ''}>${abierto ? cuerpoArticulo(n, a) : ''}</div></details>`;
+}
+function cuerpoArticulo(n, a) {
+  const ids = (a.ids || []).filter((id) => Q[id]);
+  const practicables = ids.filter((id) => corregible(Q[id]));
+  return `<div class="doc ley">${a.p.map((p) => `<p>${esc(p)}</p>`).join('') || '<p class="suave">Sin texto.</p>'}</div>
+    ${a.cod && !n.cod ? '<p class="suave peque">No aparece en el texto consolidado del BOE: es el texto del Código (junio de 2026).</p>' : ''}
+    ${ids.length ? `<div class="art-preguntas"><div class="art-cab"><p class="voz">${ids.length === 1 ? 'La pregunta que lo cita' : `Las ${ids.length} preguntas que lo citan`}</p>${practicables.length ? `<button class="boton peque primario" data-practicar="${esc(n.id)}|${esc(a.b)}">Practicarlas</button>` : ''}</div>
+      ${ids.map((id) => preguntaPlegada(Q[id])).join('')}</div>` : ''}`;
+}
+function preguntaPlegada(q) {
+  const u = ultimo(q.id);
+  const corto = q.enun.length > 150 ? q.enun.slice(0, 150) + '…' : q.enun;
+  return `<details class="caso"><summary>${u ? (u[2] ? '<span class="chip ok">✓</span> ' : '<span class="chip mal">✗</span> ') : ''}${esc(corto)}<br><span class="suave peque">${esc(convNombre(q.conv))} · ${PARTE[q.parte]}${q.reserva ? ' (reserva)' : ''} · n.º ${q.n}</span></summary>
+    <div class="texto">${q.enun.length > 150 ? `<p>${enunHTML(q)}</p>` : ''}<ol class="ops" style="gap:6px">${q.ops.map((o, i) => `<li class="op ${esBuena(q, i) ? 'bien' : ''}" style="cursor:default"><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></li>`).join('')}</ol>${q.exp ? explicacionHTML(q) : ''}</div></details>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-practicar]');
+  if (!b || !LEYES) return;
+  const [id, bl] = b.dataset.practicar.split('|');
+  const n = LEYES.porId[id], a = n && n.a.find((x) => x.b === bl);
+  const ids = ((a && a.ids) || []).filter((x) => Q[x] && corregible(Q[x]));
+  if (!ids.length) { aviso('Las preguntas de este artículo no se pueden corregir (anuladas)'); return; }
+  sesion = { modo: 'test', ids: barajar(ids), i: 0, resp: {}, volver: `#/leyes/${id}/${bl}`, titulo: `${n.c} · ${a.n.replace(/^Artículo\s/, 'Art. ')}` };
+  location.hash = '#/test/sesion';
+});
 
 // ----------------------------------------------------------------- análisis
 function vAnalisis(main) {

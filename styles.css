@@ -381,3 +381,37 @@ details.descartes li { margin: 5px 0; font-size: .94rem; }
 
 .marca-ap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -4px 0 12px; }
 .doc.temario h2 { scroll-margin-top: 80px; }
+
+/* Texto con formato transcrito del examen (p. ej. 2025O-T-51) */
+.fmt-cursiva { font-style: italic; }
+.fmt-expandido { letter-spacing: .22em; }
+
+/* leyes: texto vigente del BOE (#/leyes) */
+.fila-ley { grid-template-columns: minmax(0, 1fr) auto; }
+.fila-ley.res { grid-template-columns: minmax(0, 1fr); }
+.fila-ley .nombre { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: .84rem; line-height: 1.35; color: var(--ink-2); overflow-wrap: anywhere; }
+.fila-ley .art-t { display: block; margin-top: 2px; font-size: .92rem; font-weight: 560; line-height: 1.35; }
+.trozo { display: block; margin-top: 4px; font-size: .88rem; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
+mark { background: var(--warn-weak); color: var(--ink); border-radius: 3px; padding: 0 1px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 25%, transparent); }
+.titulo-ley { font-size: 1.2rem; margin: 6px 0 6px; text-wrap: pretty; overflow-wrap: anywhere; }
+.arts { display: grid; gap: 8px; }
+details.art { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; scroll-margin-top: calc(70px + env(safe-area-inset-top, 0px)); }
+details.art > summary { display: grid; gap: 2px; padding: 12px 14px; cursor: pointer; list-style: none; }
+details.art > summary::-webkit-details-marker { display: none; }
+details.art .art-n { font-weight: 700; color: var(--accent); }
+details.art .art-n::before { content: "▸ "; color: var(--ink-3); }
+details.art[open] .art-n::before { content: "▾ "; }
+details.art .art-t { font-weight: 560; line-height: 1.35; overflow-wrap: anywhere; }
+.art-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.art-cuerpo { padding: 0 14px 14px; }
+.doc.ley p { margin: 0 0 .7em; font-family: var(--serif); font-size: 1.03rem; line-height: 1.62; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.art-preguntas { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.art-cab { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.art-cab .voz { margin: 0; }
+.art-preguntas details.caso { margin-bottom: 8px; }
+.art-preguntas details.caso summary { color: var(--ink); font-weight: 500; }
+.art-preguntas details.caso .texto { max-height: none; }
+.leyes-tema { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 12px; }
+.leyes-tema .suave { margin-right: 2px; }
+a.chip { min-height: 30px; padding: 4px 11px; text-decoration: none; background: var(--accent-weak); color: var(--accent); }
+a.leer-art { font-weight: 650; white-space: nowrap; padding: 6px 0; }
