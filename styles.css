@@ -1,7 +1,7 @@
 /* Sala de Estudio C1 — papel claro / tinta oscura, azul tinta como acento. */
 :root {
   --bg: #f6f3ec; --surface: #fffdf8; --surface-2: #efebe2;
-  --ink: #1f1d1a; --ink-2: #5d5851; --ink-3: #8a847b; --line: #e2dccf;
+  --ink: #1f1d1a; --ink-2: #5d5851; --ink-3: #6b665d; --line: #e2dccf;
   --accent: #1f4e79; --accent-ink: #ffffff; --accent-weak: #e2eaf3;
   --ok: #2d6a39; --ok-weak: #e3efe2; --bad: #9a2b2b; --bad-weak: #f5e2df;
   --warn: #7f5300; --warn-weak: #f7ecd2;
@@ -16,7 +16,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema="claro"]) {
     --bg: #141618; --surface: #1c1f22; --surface-2: #24282c;
-    --ink: #ece8e1; --ink-2: #b0aaa1; --ink-3: #7f7a73; --line: #30353a;
+    --ink: #ece8e1; --ink-2: #b0aaa1; --ink-3: #938e86; --line: #30353a;
     --accent: #8db5df; --accent-ink: #0f1a26; --accent-weak: #1d2b39;
     --ok: #82c38e; --ok-weak: #1b2a1f; --bad: #e78d86; --bad-weak: #341e1d;
     --warn: #e3b75e; --warn-weak: #322818;
@@ -25,7 +25,7 @@
 }
 :root[data-tema="oscuro"] {
   --bg: #141618; --surface: #1c1f22; --surface-2: #24282c;
-  --ink: #ece8e1; --ink-2: #b0aaa1; --ink-3: #7f7a73; --line: #30353a;
+  --ink: #ece8e1; --ink-2: #b0aaa1; --ink-3: #938e86; --line: #30353a;
   --accent: #8db5df; --accent-ink: #0f1a26; --accent-weak: #1d2b39;
   --ok: #82c38e; --ok-weak: #1b2a1f; --bad: #e78d86; --bad-weak: #341e1d;
   --warn: #e3b75e; --warn-weak: #322818;
@@ -264,7 +264,7 @@ details.caso .texto { padding: 0 14px 14px; font-size: .95rem; max-height: 46dvh
 .barra-q {
   position: sticky; bottom: calc(var(--pestanas-h) + env(safe-area-inset-bottom, 0px)); z-index: 10;
   display: flex; gap: 8px; align-items: center; padding: 12px 0 10px; margin-top: 16px;
-  background: linear-gradient(to top, var(--bg) 70%, transparent);
+  background: var(--bg); border-top: 1px solid var(--line);
 }
 @media (min-width: 960px) { .barra-q { bottom: 0; } }
 .barra-q .boton { flex: 1; }
@@ -427,3 +427,36 @@ html.con-hoja { overflow: hidden; }
 .cambios-tema:first-child h3 { margin-top: 0; }
 .cambio-item { padding: 10px 12px; margin-bottom: 8px; border-left: 3px solid var(--warn); border-radius: 0 var(--radio-s) var(--radio-s) 0; background: var(--warn-weak); }
 .cambio-item.visto { opacity: .6; }
+
+/* modo examen (test, simulacro y supuesto): sin barra inferior, la barra de botones va pegada al borde */
+html.modo-examen .pestanas { display: none; }
+html.modo-examen main { padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+html.modo-examen .barra-q { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+html.modo-examen .aviso-flotante { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+.op { position: relative; }
+.op .marca-ok, .op .marca-mal { position: absolute; top: 12px; right: 14px; font-weight: 700; font-size: 1.05rem; }
+.op.bien, .op.mal { padding-right: 38px; }
+.op .marca-ok { color: var(--ok); }
+.op .marca-mal { color: var(--bad, #a33); }
+@media (prefers-reduced-motion: no-preference) {
+  .op.bien, .op.mal { animation: pulso .28s ease-out; }
+  @keyframes pulso { from { transform: scale(.985); } to { transform: none; } }
+}
+
+/* avisos de Inicio: una línea cada uno, en una sola tarjeta */
+.avisos-inicio { padding: 4px 0; }
+.aviso-linea { display: flex; align-items: center; gap: 10px; padding: 10px 14px; color: inherit; text-decoration: none; font-size: .93rem; line-height: 1.35; min-height: 44px; }
+.aviso-linea + .aviso-linea { border-top: 1px solid var(--line); }
+.aviso-linea > span:nth-child(2), .aviso-linea > a { flex: 1; }
+.aviso-linea .chip { flex: none; }
+.aviso-linea.fuerte { background: var(--warn-weak); }
+.aviso-linea.fuerte:first-child { border-radius: 12px 12px 0 0; }
+.boton.mini { min-height: 32px; padding: 2px 10px; font-size: .85rem; }
+
+/* vigía del BOE */
+.vigia-item { margin-bottom: 12px; }
+.vigia-item.visto { opacity: .7; }
+.vigia-item details.caso { margin: 0 0 10px; }
+.dif p { margin: 0 0 8px; }
+.dif .cambio { background: var(--warn-weak); padding: 4px 6px; border-radius: 6px; }
+.dif .tachado { text-decoration: line-through; color: var(--ink-2); }
