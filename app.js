@@ -29,6 +29,7 @@ const ICONOS = {
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   vigia: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   cambios: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M12 10v6"/>',
+  foco: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
   mas: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
 };
 const icono = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n]}</svg>`;
@@ -396,14 +397,14 @@ function chipEstado(x) {
 // ------------------------------------------------------------------ navegación
 const NAV = [
   ['inicio', 'Inicio', '#/'], ['preparador', 'Preparador', '#/preparador'], ['temas', 'Temas', '#/temas'], ['practicar', 'Test', '#/practicar'],
-  ['simulacro', 'Simulacro', '#/simulacro'], ['supuesto', 'Supuestos', '#/supuesto'], ['repaso', 'Repaso', '#/repaso'], ['plan', 'Plan', '#/plan'],
+  ['simulacro', 'Simulacro', '#/simulacro'], ['supuesto', 'Supuestos', '#/supuesto'], ['repaso', 'Repaso', '#/repaso'], ['foco', 'Modo foco', '#/foco'], ['plan', 'Plan', '#/plan'],
   ['chuletario', 'Chuletario', '#/chuletario'], ['leyes', 'Leyes', '#/leyes'], ['analisis', 'Análisis', '#/analisis'], ['ajustes', 'Ajustes', '#/ajustes'],
 ];
 const PESTANAS = ['inicio', 'temas', 'practicar', 'repaso', 'mas'];
 function pintarNav(actual) {
-  const grupo = { simulacro: 'practicar', plan: 'mas', chuletario: 'mas', leyes: 'mas', vigia: 'mas', cambios: 'mas', analisis: 'mas', ajustes: 'mas', tema: 'temas', test: 'practicar', mas: 'mas', preparador: 'inicio', supuesto: 'practicar' };
+  const grupo = { foco: 'inicio', simulacro: 'practicar', plan: 'mas', chuletario: 'mas', leyes: 'mas', vigia: 'mas', cambios: 'mas', analisis: 'mas', ajustes: 'mas', tema: 'temas', test: 'practicar', mas: 'mas', preparador: 'inicio', supuesto: 'practicar' };
   $('#nav-lateral').innerHTML = NAV.map(([k, n, h], i) =>
-    `${i === 7 ? '<div class="lateral-sep"></div>' : ''}<a class="enlace-lateral" href="${h}" ${(actual === k || (actual === 'tema' && k === 'temas') || (actual === 'test' && k === 'practicar')) ? 'aria-current="page"' : ''}>${icono(k)}<span>${n}</span></a>`).join('');
+    `${i === 8 ? '<div class="lateral-sep"></div>' : ''}<a class="enlace-lateral" href="${h}" ${(actual === k || (actual === 'tema' && k === 'temas') || (actual === 'test' && k === 'practicar')) ? 'aria-current="page"' : ''}>${icono(k)}<span>${n}</span></a>`).join('');
   const sel = grupo[actual] || actual;
   const npend = D ? pendientes().length : 0;
   $('#nav-pestanas').innerHTML = PESTANAS.map((k) => {
@@ -430,9 +431,24 @@ function ruta() {
 }
 function pintar() {
   if (!D) return;
+  // Transición entre pantallas (View Transitions): hacia dentro desliza a la izquierda, al volver a la derecha, entre pestañas funde.
+  const nueva = !pintar.mantenerScroll && pintar.ultima !== undefined && pintar.ultima !== location.hash;
+  if (nueva && document.startViewTransition && !pintar.enTransicion && !MENOS_MOV()) {
+    const prof = (h) => h.replace(/^#\/?/, '').split('/').filter(Boolean).length;
+    const a = prof(pintar.ultima), b = prof(location.hash);
+    document.documentElement.dataset.dir = b > a ? 'adelante' : b < a ? 'atras' : 'lado';
+    pintar.enTransicion = true;
+    const vt = document.startViewTransition(() => pintarYa());
+    vt.finished.finally(() => { pintar.enTransicion = false; });
+    return;
+  }
+  pintarYa();
+}
+function pintarYa() {
+  pintar.ultima = location.hash;
   const { vista, args } = ruta();
   if (vista !== 'simulacro' && relojId) { clearInterval(relojId); relojId = null; }
-  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, leyes: vLeyes, cambios: vCambios, vigia: vVigia, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
+  const vistas = { foco: vFoco, inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, leyes: vLeyes, cambios: vCambios, vigia: vVigia, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
   const f = vistas[vista] || vInicio;
   pintarNav(vista);
   document.documentElement.classList.toggle('modo-examen', vista === 'test' || ((vista === 'simulacro' || vista === 'supuesto') && !!simu && !simu.fin));
@@ -440,7 +456,8 @@ function pintar() {
   main.innerHTML = '';
   main.classList.remove('entra');
   f(main, args);
-  if (!pintar.mantenerScroll) { window.scrollTo(0, 0); void main.offsetWidth; main.classList.add('entra'); }
+  if (!pintar.mantenerScroll) { window.scrollTo(0, 0); if (!pintar.enTransicion) { void main.offsetWidth; main.classList.add('entra'); } animarCifras(main); }
+  pintarPildora();
   pintar.mantenerScroll = false;
 }
 // Ruta de la que se viene: si se abre una ley desde una explicación o un tema, «atrás» devuelve allí.
@@ -754,9 +771,11 @@ function vInicio(main) {
       <p>Estás en la fase de <b>${FASES[d.fase][0].toLowerCase()}</b>.</p>
       <div class="hero-datos">
         ${fecha && dias >= 0 ? `<span class="hero-dato"><b>${fmt(dias)}</b> ${dias === 1 ? 'día' : 'días'} para el examen</span>` : ''}
-        <span class="hero-dato"><b>${racha()}</b> ${racha() === 1 ? 'día' : 'días'} de racha</span>
-        <span class="hero-dato"><b>${fmt(100 * d.domExamen, 0)} %</b> dominado</span>
+        <span class="hero-dato"><b data-cuenta="${racha()}">${racha()}</b> ${racha() === 1 ? 'día' : 'días'} de racha</span>
+        <span class="hero-dato"><b data-cuenta="${Math.round(100 * d.domExamen)}" data-suf=" %">${fmt(100 * d.domExamen, 0)} %</b> dominado</span>
+        <span class="hero-dato"><b data-cuenta="${focoDatos().dias[hoy()] || 0}">${focoDatos().dias[hoy()] || 0}</b> min de foco</span>
       </div>
+      <a class="hero-foco" href="#/foco">${focoEstado() ? 'Volver a tu bloque de foco' : 'Empezar un bloque de foco'} <span aria-hidden="true">→</span></a>
       <div class="hero-plan">
         <div class="fila"><span>Plan de hoy · <b>${hechas} de ${plan.tareas.length}</b> hechas</span><span class="num">≈ ${fmt(plan.minDia)} min</span></div>
         <div class="barra"><i style="width:${plan.tareas.length ? (100 * hechas) / plan.tareas.length : 0}%"></i></div>
@@ -776,8 +795,8 @@ function vInicio(main) {
     <div class="seccion"><h2>Cómo vas</h2><a class="mas" href="#/preparador">Diagnóstico</a></div>
     <div class="rejilla cifras">
       <div class="cifra"><b class="num">${fmt(100 * d.domExamen, 1)} %</b><span>del examen dominado${d.hace7 !== null ? ` · ${d.domExamen >= d.hace7 ? '+' : '−'}${fmt(Math.abs(100 * (d.domExamen - d.hace7)), 1)} en 7 días` : ''}</span></div>
-      <div class="cifra"><b class="num">${fmt(d.previstas)}</b><span>de ${NEXAMEN} preguntas que hoy sabrías</span></div>
-      <div class="cifra"><b class="num">${fmt(d.vistos)}</b><span>de ${fmt(totalCorr)} preguntas vistas</span></div>
+      <div class="cifra"><b class="num" data-cuenta="${d.previstas}">${fmt(d.previstas)}</b><span>de ${NEXAMEN} preguntas que hoy sabrías</span></div>
+      <div class="cifra"><b class="num" data-cuenta="${d.vistos}">${fmt(d.vistos)}</b><span>de ${fmt(totalCorr)} preguntas vistas</span></div>
       <div class="cifra"><b class="num">${racha()}</b><span>${racha() === 1 ? 'día' : 'días'} de racha · ${fmt(semana)} respuestas esta semana</span></div>
     </div>
     <div class="seccion"><h2>Dónde te juegas más preguntas</h2><a class="mas" href="#/temas">Los 45 temas</a></div>
@@ -844,7 +863,7 @@ function saludo() {
 
 function vMas(main) {
   cabecera('Más');
-  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['vigia', 'Vigía del BOE', 'Cambios de ley de cada día que tocan tu examen'], ['cambios', 'Cambios en tu temario', 'Lo que ha cambiado por ley desde su edición'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
+  main.innerHTML = `<div class="lista">${[['foco', 'Modo foco', 'Pomodoro, ruido de fondo y pantalla siempre encendida'], ['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['vigia', 'Vigía del BOE', 'Cambios de ley de cada día que tocan tu examen'], ['cambios', 'Cambios en tu temario', 'Lo que ha cambiado por ley desde su edición'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
     .map(([k, n, s]) => `<a class="fila-tema fila-mas" href="#/${k}" style="grid-template-columns:38px 1fr auto"><span class="ico">${icono(k)}</span><span><span class="t">${n}</span><span class="sub">${s}</span></span><span class="suave">›</span></a>`).join('')}</div>`;
 }
 
@@ -893,7 +912,7 @@ function vTema(main, [tid, pest, ancla]) {
       ${avisoVigia}${nuevo26}${avisoReciente}
       ${t.programa ? `<p class="suave"><b>Programa oficial:</b> ${esc(t.programa)}</p>` : ''}
       <div class="rejilla cifras">
-        <div class="cifra"><b class="num">${ids.length}</b><span>preguntas en 9 convocatorias</span></div>
+        <div class="cifra"><b class="num" data-cuenta="${ids.length}">${ids.length}</b><span>preguntas en 9 convocatorias</span></div>
         <div class="cifra"><b class="num">${fmt(100 * pesoTema(tid), 1)} %</b><span>del examen · ${esc(g.ranking || '—')}</span></div>
         <div class="cifra"><b class="num">${enSup}</b><span>en supuestos prácticos</span></div>
         <div class="cifra"><b class="num">${e.vistas ? pct(e.bien, e.vistas) : '—'}</b><span>tus aciertos (${e.vistas}/${e.total} vistas)</span></div>
@@ -1055,6 +1074,7 @@ function responder(i) {
   const ok = registrar(id, i, s.modo, !!s.dudo);
   s.resp[id] = { elegida: i, ok, dude: !!s.dudo };
   s.dudo = false;
+  TACTO(ok ? 'bien' : 'mal');
   pintarPregunta($('#main'));
   pintarNav('test');
   const r = $('.op.bien') || $('.resultado'); if (r) r.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -1139,6 +1159,7 @@ function pintarFinSesion(main) {
   const bien = res.filter(([, r]) => r.ok).length;
   const mal = res.filter(([, r]) => !r.ok).map(([id]) => id);
   if (s.clave && !s.marcada && res.length) { s.marcada = true; marcarHecha(s.clave); }
+  if (res.length && !s.celebrada) { s.celebrada = true; if (bien / res.length >= 0.7) { setTimeout(confeti, 250); TACTO('fin'); } }
   cabecera(s.titulo, { atras: s.volver });
   const porTema = {};
   for (const [id, r] of res) { const t = Q[id].tema; (porTema[t] = porTema[t] || [0, 0])[r.ok ? 0 : 1]++; }
@@ -1146,7 +1167,7 @@ function pintarFinSesion(main) {
   main.innerHTML = `
     <div class="tarjeta" style="text-align:center;margin-top:8px">
       <p class="suave">Resultado</p>
-      <p style="font:600 2.4rem/1 var(--serif);margin:6px 0" class="num">${bien}/${res.length}</p>
+      <p style="font:500 3.2rem/1 var(--serif);margin:6px 0;letter-spacing:-.02em" class="num"><span data-cuenta="${bien}">${bien}</span>/${res.length}</p>
       <p class="suave">${pct(bien, res.length)} de aciertos · ${mal.length} ${mal.length === 1 ? 'fallo' : 'fallos'}</p>
     </div>
     ${lectura.length ? `<div class="tarjeta preparador" style="margin-top:12px"><p class="voz">Tu preparador</p>${lectura.map((x) => `<p>${x}</p>`).join('')}</div>` : ''}
@@ -1640,6 +1661,7 @@ function vAjustes(main) {
       <div class="campo"><label for="fecha">Fecha del examen (si la hay)</label><input id="fecha" type="date" value="${esc(a.fecha)}"></div>
       <div class="campo"><label for="horas">Horas de estudio a la semana</label><input id="horas" type="number" inputmode="numeric" min="1" max="80" value="${a.horas}"></div>
       <div class="campo"><label for="dias">Días de estudio a la semana</label><input id="dias" type="number" inputmode="numeric" min="1" max="7" value="${a.dias || 6}"></div>
+      <div class="campo"><span class="etq">Sensaciones</span><div class="opciones-fila"><button class="chip" id="aj-vibrar" aria-pressed="${a.vibrar !== false}">Vibración al responder</button><button class="chip" id="aj-sonido" aria-pressed="${a.sonido !== false}">Campana del modo foco</button></div></div>
       <div class="campo"><span class="etq">Aspecto</span><div class="opciones-fila">${[['sistema', 'Como el sistema'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([k, n]) => `<button class="chip" data-t="${k}" aria-pressed="${a.tema === k}">${n}</button>`).join('')}</div></div>
     </div>
     <div class="seccion"><h2>Sincronización y acceso desde fuera</h2></div>
@@ -1674,6 +1696,8 @@ function vAjustes(main) {
   $('#horas', main).onchange = (e) => { a.horas = Math.max(1, Math.min(80, +e.target.value || 20)); guardar(); aviso('Horas guardadas'); };
   $('#dias', main).onchange = (e) => { a.dias = Math.max(1, Math.min(7, +e.target.value || 6)); guardar(); aviso('Días guardados'); };
   $$('[data-t]', main).forEach((b) => (b.onclick = () => { a.tema = b.dataset.t; guardar(); aplicarTema(); pintar.mantenerScroll = true; pintar(); }));
+  $('#aj-vibrar', main).onclick = () => { a.vibrar = a.vibrar === false; guardar(); if (a.vibrar) TACTO('bien'); pintar.mantenerScroll = true; pintar(); };
+  $('#aj-sonido', main).onclick = () => { a.sonido = a.sonido === false; guardar(); if (a.sonido) campana(1); pintar.mantenerScroll = true; pintar(); };
   $('#exp', main).onclick = () => {
     const blob = new Blob([JSON.stringify(E)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1788,11 +1812,229 @@ function fusionar(otro) {
   E.hist = Object.assign({}, otro.hist || {}, E.hist || {});
   const tsS = new Set((E.sups || []).map((x) => x.ts)); E.sups = [...(E.sups || []), ...(otro.sups || []).filter((x) => !tsS.has(x.ts))].sort((a, b) => a.ts - b.ts);
   E.hechos = Object.assign({}, otro.hechos || {}, E.hechos || {});
+  if (otro.foco) { const f = focoDatos(); for (const k of ['dias', 'sesiones']) for (const [d, n] of Object.entries(otro.foco[k] || {})) f[k][d] = Math.max(f[k][d] || 0, n); }
   if (otro.inicio && (!E.inicio || otro.inicio < E.inicio)) E.inicio = otro.inicio;
 }
 function aplicarTema() {
   const t = E.ajustes.tema;
   if (t === 'claro' || t === 'oscuro') document.documentElement.dataset.tema = t; else delete document.documentElement.dataset.tema;
+}
+
+// ----------------------------------------------------------------- app viva: transiciones, tacto y modo foco
+const MENOS_MOV = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Vibración: Android con navigator.vibrate; en iPhone (iOS 18+) el truco del interruptor nativo da un toque háptico.
+const TACTO = (() => {
+  let sw = null;
+  const ios = () => {
+    if (!sw) {
+      const l = document.createElement('label'); l.setAttribute('aria-hidden', 'true');
+      l.style.cssText = 'position:fixed;left:-99px;top:-99px;opacity:0;pointer-events:none';
+      l.innerHTML = '<input type="checkbox" switch tabindex="-1">'; document.body.appendChild(l); sw = l;
+    }
+    sw.click();
+  };
+  return (tipo = 'toque') => {
+    if (E.ajustes.vibrar === false) return;
+    const pat = { toque: 8, bien: [14], mal: [28, 60, 28], fin: [20, 80, 20, 80, 40] }[tipo] || 8;
+    if (navigator.vibrate) { try { navigator.vibrate(pat); } catch (_) { /* sin vibración */ } }
+    else if (/iP(hone|ad|od)/.test(navigator.userAgent)) { ios(); if (tipo === 'mal' || tipo === 'fin') setTimeout(ios, 110); }
+  };
+})();
+// Onda al pulsar botones, filas, opciones y pestañas.
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.boton, .fila-tema, .op:not([disabled]), .pestana, .aviso-linea, button.chip, .mt, .foco-pill');
+  if (!el || MENOS_MOV()) return;
+  const r = el.getBoundingClientRect(); const d = Math.max(r.width, r.height) * 1.2;
+  const o = document.createElement('span'); o.className = 'onda';
+  o.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+  el.classList.add('con-onda'); el.appendChild(o); setTimeout(() => o.remove(), 600);
+}, { passive: true });
+document.addEventListener('click', (e) => { if (e.target.closest('.pestana, .enlace-lateral, button.chip, .tarea')) TACTO('toque'); });
+// Cifras que cuentan hacia su valor al aparecer.
+function animarCifras(raiz) {
+  if (MENOS_MOV()) return;
+  $$('[data-cuenta]', raiz).forEach((el) => {
+    const fin = +el.dataset.cuenta, dec = +(el.dataset.dec || 0), suf = el.dataset.suf || '';
+    if (!isFinite(fin) || fin === 0) return;
+    const t0 = performance.now(), dur = 700;
+    const paso = (t) => { const k = Math.min(1, (t - t0) / dur); const v = fin * (1 - Math.pow(1 - k, 3)); el.textContent = fmt(v, dec) + suf; if (k < 1) requestAnimationFrame(paso); };
+    requestAnimationFrame(paso);
+  });
+}
+// Confeti discreto al terminar bien una sesión o el plan del día.
+function confeti() {
+  if (MENOS_MOV()) return;
+  const c = document.createElement('div'); c.className = 'confeti'; c.setAttribute('aria-hidden', 'true');
+  const cols = ['var(--oro)', 'var(--accent)', 'var(--ok)', '#e9c77f'];
+  for (let i = 0; i < 36; i++) {
+    const p = document.createElement('i');
+    p.style.cssText = `left:${50 + (Math.random() - .5) * 30}%;background:${cols[i % 4]};--x:${(Math.random() - .5) * 340}px;--y:${-180 - Math.random() * 260}px;--r:${Math.random() * 720 - 360}deg;animation-delay:${Math.random() * 90}ms`;
+    c.appendChild(p);
+  }
+  document.body.appendChild(c); setTimeout(() => c.remove(), 1600);
+}
+
+// --- modo foco: Pomodoro con ruido de fondo y pantalla encendida
+const FOCO_PRESETS = [[25, 5, 'Clásico'], [50, 10, 'Profundo'], [90, 15, 'Simulacro']];
+const FOCO = { t: null, ruido: null, lock: null };
+function focoEstado() { return (E.focoActual = E.focoActual || null); }
+function focoDatos() { return (E.foco = E.foco || { dias: {}, sesiones: {} }); }
+function focoRestante() {
+  const f = focoEstado(); if (!f) return 0;
+  const tot = (f.fase === 'estudio' ? f.est : f.desc) * 60000;
+  const usado = f.pausa ? f.usado : f.usado + (Date.now() - f.desde);
+  return Math.max(0, tot - usado);
+}
+function focoEmpezar(est, desc, intencion = '') {
+  E.focoActual = { fase: 'estudio', est, desc, desde: Date.now(), usado: 0, pausa: false, intencion, ciclo: 1 };
+  E.ajustes.foco = [est, desc]; guardar(false); focoTic(); pedirLuz(); TACTO('toque');
+}
+function focoPausa() {
+  const f = focoEstado(); if (!f) return;
+  if (f.pausa) { f.pausa = false; f.desde = Date.now(); pedirLuz(); } else { f.usado += Date.now() - f.desde; f.pausa = true; soltarLuz(); }
+  guardar(false); focoTic(); TACTO('toque');
+}
+function focoParar() {
+  const f = focoEstado(); if (!f) return;
+  if (f.fase === 'estudio') { const min = Math.floor((f.usado + (f.pausa ? 0 : Date.now() - f.desde)) / 60000); if (min > 0) sumarFoco(min, false); }
+  E.focoActual = null; guardar(); soltarLuz(); ruidoParar(); focoTic();
+}
+function sumarFoco(min, sesion) {
+  const d = focoDatos(), k = hoy();
+  d.dias[k] = (d.dias[k] || 0) + min; if (sesion) d.sesiones[k] = (d.sesiones[k] || 0) + 1;
+}
+function focoCambioFase() {
+  const f = focoEstado();
+  if (f.fase === 'estudio') { sumarFoco(f.est, true); f.fase = 'descanso'; aviso('¡Bloque terminado! Toca descansar'); campana(2); confeti(); }
+  else { f.fase = 'estudio'; f.ciclo++; aviso('Descanso terminado: a por otro bloque'); campana(1); }
+  f.desde = Date.now(); f.usado = 0; guardar(); TACTO('fin');
+  if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+    try { new Notification(f.fase === 'descanso' ? 'Bloque terminado' : 'Descanso terminado', { body: f.fase === 'descanso' ? `Descansa ${f.desc} minutos.` : 'Vuelve a la Sala de Estudio.', icon: 'icons/icon-192.png' }); } catch (_) { /* sin aviso */ }
+  }
+}
+function focoTic() {
+  clearInterval(FOCO.t);
+  const f = focoEstado();
+  pintarPildora();
+  if (!f) return;
+  FOCO.t = setInterval(() => {
+    if (!focoEstado()) return clearInterval(FOCO.t);
+    if (!focoEstado().pausa && focoRestante() <= 0) focoCambioFase();
+    pintarPildora();
+    if (ruta().vista === 'foco') pintarReloj();
+  }, 500);
+}
+const mmss = (ms) => { const s = Math.ceil(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+function pintarPildora() {
+  let p = $('#foco-pill');
+  const f = focoEstado();
+  if (!f || ruta().vista === 'foco') { if (p) p.remove(); return; }
+  if (!p) { p = document.createElement('a'); p.id = 'foco-pill'; p.className = 'foco-pill'; p.href = '#/foco'; document.body.appendChild(p); }
+  p.classList.toggle('descanso', f.fase === 'descanso'); p.classList.toggle('pausa', !!f.pausa);
+  p.innerHTML = `<i aria-hidden="true"></i><span>${f.fase === 'estudio' ? 'Foco' : 'Descanso'}</span><b class="num">${mmss(focoRestante())}</b>`;
+  p.setAttribute('aria-label', `${f.fase === 'estudio' ? 'Bloque de foco' : 'Descanso'}: quedan ${mmss(focoRestante())}`);
+}
+function pintarReloj() {
+  const f = focoEstado(); const el = $('#foco-reloj'); if (!el) return;
+  const tot = f ? (f.fase === 'estudio' ? f.est : f.desc) * 60000 : (E.ajustes.foco || [25])[0] * 60000;
+  const rest = f ? focoRestante() : tot;
+  el.querySelector('.anillo-v').style.strokeDashoffset = String(1 - rest / tot);
+  el.querySelector('.tiempo').textContent = mmss(rest);
+}
+async function pedirLuz() { try { if ('wakeLock' in navigator && !FOCO.lock) { FOCO.lock = await navigator.wakeLock.request('screen'); FOCO.lock.addEventListener('release', () => (FOCO.lock = null)); } } catch (_) { /* sin bloqueo de pantalla */ } }
+function soltarLuz() { if (FOCO.lock) { FOCO.lock.release().catch(() => {}); FOCO.lock = null; } }
+document.addEventListener('visibilitychange', () => { const f = focoEstado(); if (!document.hidden && f && !f.pausa) { pedirLuz(); focoTic(); } });
+
+// Ruido de fondo generado en el momento (sin descargas): marrón, rosa o lluvia.
+let AUDIO = null;
+function audioCtx() { if (!AUDIO) AUDIO = new (window.AudioContext || window.webkitAudioContext)(); if (AUDIO.state === 'suspended') AUDIO.resume(); return AUDIO; }
+function ruidoParar() { if (FOCO.ruido) { try { FOCO.ruido.src.stop(); } catch (_) { /* ya parado */ } FOCO.ruido = null; } }
+function ruidoTocar(tipo, vol) {
+  ruidoParar(); if (!tipo) return;
+  const ctx = audioCtx(); const n = ctx.sampleRate * 4; const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch); let last = 0, b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1;
+      if (tipo === 'marron') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
+      else if (tipo === 'rosa') { b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11; }
+      else { last = (last + 0.06 * w) / 1.06; d[i] = last * 2 + (Math.random() < 0.0009 ? (Math.random() - .5) * 0.6 : 0); }
+    }
+  }
+  const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+  const g = ctx.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(vol, ctx.currentTime + 1.2);
+  let nodo = src;
+  if (tipo === 'lluvia') { const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 400; src.connect(f); nodo = f; }
+  nodo.connect(g); g.connect(ctx.destination); src.start();
+  FOCO.ruido = { src, g, tipo };
+}
+function campana(n = 1) {
+  if (E.ajustes.sonido === false) return;
+  try {
+    const ctx = audioCtx();
+    for (let k = 0; k < n; k++) {
+      const t = ctx.currentTime + k * 0.32; const o = ctx.createOscillator(); const g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = k ? 784 : 659.25;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+      o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 1.2);
+    }
+  } catch (_) { /* sin audio */ }
+}
+
+function vFoco(main) {
+  cabecera('Modo foco');
+  const f = focoEstado(); const d = focoDatos();
+  const [est, desc] = E.ajustes.foco || [25, 5];
+  const d7 = []; for (let i = 6; i >= 0; i--) { const x = new Date(); x.setDate(x.getDate() - i); d7.push(x.toLocaleDateString('sv-SE')); }
+  const maxD = Math.max(30, ...d7.map((k) => d.dias[k] || 0));
+  const semana = d7.reduce((s, k) => s + (d.dias[k] || 0), 0);
+  const ruido = FOCO.ruido ? FOCO.ruido.tipo : '';
+  const vol = E.ajustes.volRuido ?? 0.35;
+  main.innerHTML = `
+    <section class="foco ${f ? f.fase : 'parado'} ${f && f.pausa ? 'en-pausa' : ''}">
+      <p class="ceja">${f ? (f.fase === 'estudio' ? `Bloque ${f.ciclo} · concentración` : 'Descanso') : 'Prepara tu bloque'}</p>
+      <div class="foco-reloj" id="foco-reloj">
+        <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="anillo-f" cx="60" cy="60" r="54" pathLength="1"/><circle class="anillo-v" cx="60" cy="60" r="54" pathLength="1"/></svg>
+        <div class="centro"><b class="tiempo num">${mmss(f ? focoRestante() : est * 60000)}</b><span>${f ? (f.pausa ? 'en pausa' : f.fase === 'estudio' ? 'para el descanso' : 'para volver') : `${est} + ${desc} min`}</span></div>
+        ${f && f.fase === 'descanso' && !f.pausa ? '<div class="respira" aria-hidden="true"></div>' : ''}
+      </div>
+      ${f && f.intencion ? `<p class="foco-intencion">«${esc(f.intencion)}»</p>` : ''}
+      ${f && f.fase === 'descanso' ? '<p class="suave" style="text-align:center">Levántate, bebe agua y sigue el círculo: inspira cuando crece, suelta cuando encoge.</p>' : ''}
+      ${f ? `<div class="botones foco-botones">
+          <button class="boton primario" id="f-pausa">${f.pausa ? 'Seguir' : 'Pausar'}</button>
+          <button class="boton" id="f-parar">Terminar</button>
+          ${f.fase === 'estudio' ? '<a class="boton" href="#/test/plan/inteligente">Estudiar ahora</a>' : ''}
+        </div>` : `
+        <div class="campo" style="margin-top:6px"><span class="etq">Duración</span><div class="opciones-fila">${FOCO_PRESETS.map(([a, b, n]) => `<button class="chip" data-pre="${a},${b}" aria-pressed="${a === est && b === desc}">${n} · ${a}/${b}</button>`).join('')}</div></div>
+        <div class="campo"><label for="f-int">¿Qué vas a hacer en este bloque?</label><input id="f-int" maxlength="80" placeholder="Por ejemplo: tema III.3, recursos administrativos" value="${esc(E.ajustes.intencion || '')}"></div>
+        <button class="boton primario ancho" id="f-empezar">Empezar ${est} minutos de foco</button>`}
+    </section>
+    <div class="seccion"><h2>Ambiente</h2></div>
+    <div class="tarjeta">
+      <div class="opciones-fila" role="group" aria-label="Ruido de fondo">${[['', 'Silencio'], ['marron', 'Ruido marrón'], ['rosa', 'Ruido rosa'], ['lluvia', 'Lluvia']].map(([k, n]) => `<button class="chip" data-ruido="${k}" aria-pressed="${ruido === k}">${n}</button>`).join('')}</div>
+      <div class="campo" style="margin:14px 0 0"><label for="f-vol">Volumen</label><input id="f-vol" type="range" min="0.05" max="1" step="0.05" value="${vol}"></div>
+      <div class="botones" style="margin-top:12px">
+        <button class="boton peque" id="f-pantalla">${document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa'}</button>
+        ${'Notification' in window && Notification.permission === 'default' ? '<button class="boton peque" id="f-notif">Avisarme al terminar</button>' : ''}
+      </div>
+      <p class="suave peque" style="margin:10px 0 0">Mientras corre un bloque, la pantalla no se apaga y el reloj te sigue en una píldora sobre la barra inferior. El ruido marrón tapa voces y ruidos de casa sin distraer.</p>
+    </div>
+    <div class="seccion"><h2>Tu concentración</h2><span class="mas num" style="color:var(--ink-3)">${fmt(semana)} min esta semana</span></div>
+    <div class="tarjeta">
+      <div class="semana-foco">${d7.map((k) => { const m = d.dias[k] || 0; return `<div><i style="height:${Math.max(4, (100 * m) / maxD)}%" class="${k === hoy() ? 'hoy' : ''}" title="${m} min"></i><span>${new Date(k + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'narrow' })}</span></div>`; }).join('')}</div>
+      <p class="suave peque" style="margin:10px 0 0">Hoy: <b>${fmt(d.dias[hoy()] || 0)} min</b> en ${d.sesiones[hoy()] || 0} ${(d.sesiones[hoy()] || 0) === 1 ? 'bloque completo' : 'bloques completos'}.</p>
+    </div>`;
+  pintarReloj();
+  $$('[data-pre]', main).forEach((b) => (b.onclick = () => { E.ajustes.foco = b.dataset.pre.split(',').map(Number); guardar(false); pintar.mantenerScroll = true; pintar(); }));
+  $$('[data-ruido]', main).forEach((b) => (b.onclick = () => { ruidoTocar(b.dataset.ruido, +$('#f-vol').value); pintar.mantenerScroll = true; pintar(); }));
+  $('#f-vol', main).oninput = (e) => { E.ajustes.volRuido = +e.target.value; if (FOCO.ruido) FOCO.ruido.g.gain.value = +e.target.value; };
+  $('#f-vol', main).onchange = () => guardar(false);
+  if ($('#f-empezar', main)) $('#f-empezar', main).onclick = () => { const t = $('#f-int').value.trim(); E.ajustes.intencion = t; focoEmpezar(est, desc, t); pintar.mantenerScroll = true; pintar(); };
+  if ($('#f-pausa', main)) $('#f-pausa', main).onclick = () => { focoPausa(); pintar.mantenerScroll = true; pintar(); };
+  if ($('#f-parar', main)) $('#f-parar', main).onclick = () => { focoParar(); pintar.mantenerScroll = true; pintar(); };
+  $('#f-pantalla', main).onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => aviso('Este navegador no deja usar pantalla completa')).finally(() => setTimeout(() => { pintar.mantenerScroll = true; pintar(); }, 200)); };
+  if ($('#f-notif', main)) $('#f-notif', main).onclick = () => Notification.requestPermission().then(() => { pintar.mantenerScroll = true; pintar(); });
 }
 
 // ----------------------------------------------------------------- teclado (PC)
@@ -1832,6 +2074,7 @@ async function arrancar() {
   D.temas.forEach((t) => (T[t.id] = t));
   D.convocatorias.forEach((c) => (CONV[c.id] = c));
   pintar();
+  focoTic();
   sincronizarAhora();
   Promise.all([cargarTemario(), cargarVigia()]).then(() => { avisarCambiosAlAbrir(); if (avisosVigia().length && ['inicio', 'tema'].includes(ruta().vista) && !$('#hoja-cambios')) { pintar.mantenerScroll = true; pintar(); } }).catch(() => {});
   cargarTemario().then(() => { if (['inicio', 'tema', 'temas', 'plan', 'preparador'].includes(ruta().vista)) { pintar.mantenerScroll = true; pintar(); } });
