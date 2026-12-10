@@ -1,6 +1,6 @@
 /* Sala de Estudio C1 · service worker: la app entera queda guardada en el aparato y funciona sin conexión. */
 const CACHE = 'sala-c1-20261201-0820';
-const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'nube.js', 'vendor/ts-fsrs.umd.js', 'data/contenido.enc', 'data/temario.enc', 'data/llave.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'nube.js', 'vendor/ts-fsrs.umd.js', 'data/contenido.enc', 'data/temario.enc', 'data/llave.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'fonts/newsreader.woff2', 'fonts/public-sans.woff2'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
 });
