@@ -27,6 +27,8 @@ const ICONOS = {
   leyes: '<path d="M12 3.5v17M7.5 20.5h9M4.5 7h15"/><path d="M4.5 7 2 13a2.5 2.5 0 0 0 5 0L4.5 7M19.5 7 17 13a2.5 2.5 0 0 0 5 0l-2.5-6"/>',
   analisis: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  vigia: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  cambios: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M12 10v6"/>',
   mas: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
 };
 const icono = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n]}</svg>`;
@@ -436,8 +438,9 @@ function pintar() {
   document.documentElement.classList.toggle('modo-examen', vista === 'test' || ((vista === 'simulacro' || vista === 'supuesto') && !!simu && !simu.fin));
   const main = $('#main');
   main.innerHTML = '';
+  main.classList.remove('entra');
   f(main, args);
-  if (!pintar.mantenerScroll) window.scrollTo(0, 0);
+  if (!pintar.mantenerScroll) { window.scrollTo(0, 0); void main.offsetWidth; main.classList.add('entra'); }
   pintar.mantenerScroll = false;
 }
 // Ruta de la que se viene: si se abre una ley desde una explicación o un tema, «atrás» devuelve allí.
@@ -745,12 +748,24 @@ function vInicio(main) {
   if (pendTemario.length) lineas.push(`<a class="aviso-linea" href="#/cambios"><span class="chip aviso">Temario</span><span>${pendTemario.length} ${pendTemario.length === 1 ? 'cambio' : 'cambios'} respecto a tu temario sin ver</span><span aria-hidden="true">›</span></a>`);
   const hechas = plan.tareas.filter((t) => t.hecha).length;
   main.innerHTML = `
-    <p class="suave" style="margin-top:4px">${saludo()}${fecha && dias >= 0 ? ` Quedan <b>${dias}</b> días para el examen.` : ''} Fase: <b>${FASES[d.fase][0].toLowerCase()}</b>.</p>
-    ${lineas.length ? `<div class="tarjeta avisos-inicio">${lineas.join('')}</div>` : ''}
-    <div class="seccion"><h2>Tu plan de hoy</h2><span class="mas num">${hechas}/${plan.tareas.length} · ≈ ${fmt(plan.minDia)} min</span></div>
+    <section class="hero" aria-label="Resumen de hoy">
+      <p class="ceja">${esc(new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+      <h2>${saludo().replace('.', '')}</h2>
+      <p>Estás en la fase de <b>${FASES[d.fase][0].toLowerCase()}</b>.</p>
+      <div class="hero-datos">
+        ${fecha && dias >= 0 ? `<span class="hero-dato"><b>${fmt(dias)}</b> ${dias === 1 ? 'día' : 'días'} para el examen</span>` : ''}
+        <span class="hero-dato"><b>${racha()}</b> ${racha() === 1 ? 'día' : 'días'} de racha</span>
+        <span class="hero-dato"><b>${fmt(100 * d.domExamen, 0)} %</b> dominado</span>
+      </div>
+      <div class="hero-plan">
+        <div class="fila"><span>Plan de hoy · <b>${hechas} de ${plan.tareas.length}</b> hechas</span><span class="num">≈ ${fmt(plan.minDia)} min</span></div>
+        <div class="barra"><i style="width:${plan.tareas.length ? (100 * hechas) / plan.tareas.length : 0}%"></i></div>
+      </div>
+    </section>
     <div class="lista">${plan.tareas.map((t) => `<a class="fila-tema tarea ${t.hecha ? 'hecha' : ''}" href="${t.href || `#/test/plan/${t.clave}`}" style="grid-template-columns:28px 1fr auto"><span class="check" aria-hidden="true">${t.hecha ? '✓' : ''}</span><span><span class="t">${esc(t.titulo)}</span><span class="sub">${esc(t.detalle)}</span></span><span class="peso num">${t.min ? `${t.min}<small>min</small>` : ''}</span></a>`).join('')}</div>
     <a class="boton primario ancho" href="#/test/plan/inteligente" style="margin-top:12px">Entrenamiento inteligente · 20 preguntas</a>
     <p class="suave peque" style="margin-top:6px">Mezcla lo que se te olvida, tus puntos flojos que más pesan y lo nuevo que toca. El tiempo sale de la semana tipo del plan aplicada a tus ${E.ajustes.horas || 20} h en ${E.ajustes.dias || 6} días.</p>
+    ${lineas.length ? `<div class="tarjeta avisos-inicio">${lineas.join('')}</div>` : ''}
     ${c1 ? `<div class="tarjeta preparador">
       <p class="voz">Tu preparador</p>
       <h3>${esc(c1.titulo)}</h3>
@@ -830,7 +845,7 @@ function saludo() {
 function vMas(main) {
   cabecera('Más');
   main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['vigia', 'Vigía del BOE', 'Cambios de ley de cada día que tocan tu examen'], ['cambios', 'Cambios en tu temario', 'Lo que ha cambiado por ley desde su edición'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
-    .map(([k, n, s]) => `<a class="fila-tema" href="#/${k}" style="grid-template-columns:34px 1fr auto"><span class="pestana" style="padding:0;color:var(--accent)">${icono(k)}</span><span><span class="t">${n}</span><span class="sub">${s}</span></span><span class="suave">›</span></a>`).join('')}</div>`;
+    .map(([k, n, s]) => `<a class="fila-tema fila-mas" href="#/${k}" style="grid-template-columns:38px 1fr auto"><span class="ico">${icono(k)}</span><span><span class="t">${n}</span><span class="sub">${s}</span></span><span class="suave">›</span></a>`).join('')}</div>`;
 }
 
 function vTemas(main) {
@@ -883,7 +898,7 @@ function vTema(main, [tid, pest, ancla]) {
         <div class="cifra"><b class="num">${enSup}</b><span>en supuestos prácticos</span></div>
         <div class="cifra"><b class="num">${e.vistas ? pct(e.bien, e.vistas) : '—'}</b><span>tus aciertos (${e.vistas}/${e.total} vistas)</span></div>
       </div>
-      <p style="margin-top:12px">${chipPrioridad(t)} <span class="suave">${esc(t.nivel_txt || '')}</span></p>
+      ${t.nivel_txt ? `<p class="suave peque" style="margin-top:12px"><b>Prioridad ${t.prioridad}:</b> ${esc(t.nivel_txt)}</p>` : ''}
       ${leyesTema(t)}
       <div class="tarjeta" style="margin-top:12px">
         <h3>Practicar este tema</h3>
@@ -921,9 +936,11 @@ function vTema(main, [tid, pest, ancla]) {
       }).join('')}</div>`;
   }
   main.innerHTML = `
-    <h2 style="font-size:1.35rem;margin:6px 0 4px">${esc(t.titulo)}</h2>
-    <p class="suave peque">Bloque ${t.bloque} · ${esc(D.bloques.find((b) => b.id === t.bloque).nombre)}</p>
-    ${TD && TD.temas[tid] && TD.temas[tid].estrella ? '<p style="margin:0 0 6px"><span class="chip aviso">★ Tema estrella de Daniel Rodríguez</span></p>' : ''}
+    <header class="cab-tema">
+      <p class="ceja">Bloque ${t.bloque} · ${esc(D.bloques.find((b) => b.id === t.bloque).nombre)}</p>
+      <h2>${esc(t.titulo)}</h2>
+      <div class="chips">${chipPrioridad(t)}<span class="chip num">${fmt(100 * pesoTema(tid), 1)} % del examen</span>${TD && TD.temas[tid] && TD.temas[tid].estrella ? '<span class="chip aviso">★ Tema estrella</span>' : ''}</div>
+    </header>
     <div class="segmentos" role="tablist">${[['temario', 'Temario'], ['resumen', 'Resumen'], ['guia', 'Guía'], ['esquema', 'Esquema'], ['preguntas', 'Preguntas']].map(([k, n]) => `<button role="tab" aria-selected="${pest === k}" data-p="${k}">${n}</button>`).join('')}</div>
     ${cuerpo}`;
   $$('[data-p]', main).forEach((b) => (b.onclick = () => history.replaceState(null, '', `#/tema/${tid}/${b.dataset.p}`) || pintar()));
