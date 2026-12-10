@@ -399,7 +399,7 @@ const NAV = [
 ];
 const PESTANAS = ['inicio', 'temas', 'practicar', 'repaso', 'mas'];
 function pintarNav(actual) {
-  const grupo = { simulacro: 'practicar', plan: 'mas', chuletario: 'mas', leyes: 'mas', analisis: 'mas', ajustes: 'mas', tema: 'temas', test: 'practicar', mas: 'mas', preparador: 'inicio', supuesto: 'practicar' };
+  const grupo = { simulacro: 'practicar', plan: 'mas', chuletario: 'mas', leyes: 'mas', vigia: 'mas', cambios: 'mas', analisis: 'mas', ajustes: 'mas', tema: 'temas', test: 'practicar', mas: 'mas', preparador: 'inicio', supuesto: 'practicar' };
   $('#nav-lateral').innerHTML = NAV.map(([k, n, h], i) =>
     `${i === 7 ? '<div class="lateral-sep"></div>' : ''}<a class="enlace-lateral" href="${h}" ${(actual === k || (actual === 'tema' && k === 'temas') || (actual === 'test' && k === 'practicar')) ? 'aria-current="page"' : ''}>${icono(k)}<span>${n}</span></a>`).join('');
   const sel = grupo[actual] || actual;
@@ -430,9 +430,10 @@ function pintar() {
   if (!D) return;
   const { vista, args } = ruta();
   if (vista !== 'simulacro' && relojId) { clearInterval(relojId); relojId = null; }
-  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, leyes: vLeyes, cambios: vCambios, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
+  const vistas = { inicio: vInicio, preparador: vPreparador, supuesto: vSupuesto, temas: vTemas, tema: vTema, practicar: vPracticar, test: vTest, simulacro: vSimulacro, repaso: vRepaso, plan: vPlan, chuletario: vChuletario, leyes: vLeyes, cambios: vCambios, vigia: vVigia, analisis: vAnalisis, ajustes: vAjustes, mas: vMas };
   const f = vistas[vista] || vInicio;
   pintarNav(vista);
+  document.documentElement.classList.toggle('modo-examen', vista === 'test' || ((vista === 'simulacro' || vista === 'supuesto') && !!simu && !simu.fin));
   const main = $('#main');
   main.innerHTML = '';
   f(main, args);
@@ -511,7 +512,8 @@ function seccionNovedad(sid, abierta = false) {
 function metaPregunta(q) {
   return `<span class="chip">${q.academia ? 'Academia · no oficial' : q.tema}</span><span>${esc(convNombre(q.conv))} · ${PARTE[q.parte]}${q.reserva ? ' (reserva)' : ''} · n.º ${q.n}</span>` +
     (q.anulada ? '<span class="chip aviso">Anulada</span>' : '') + (q.exp && q.exp.hoy && q.exp.hoy.motivo === 'ley' ? '<span class="chip aviso">Ley cambiada después del examen</span>' : '') + (q.sin_plantilla ? '<span class="chip aviso">Sin plantilla</span>' : '') + (q.provisional ? '<span class="chip">Plantilla provisional</span>' : '') +
-    (q.avisos && !q.exp ? '<span class="chip aviso">Norma reformada</span>' : '');
+    (q.avisos && !q.exp ? '<span class="chip aviso">Norma reformada</span>' : '') +
+    (vigiaDePregunta(q.id).length ? '<span class="chip aviso" title="El BOE ha cambiado el artículo que cita después de tu copia de las leyes">BOE: ley cambiada</span>' : '');
 }
 function casoSupuesto(q, abierto = false) {
   if (q.parte === 'T') return '';
@@ -574,6 +576,90 @@ document.addEventListener('click', (e) => {
 });
 
 // ------------------------------------------------------------------ vistas
+// ----------------------------------------------------- vigía del BOE (data/vigia.json)
+// Una GitHub Action (.github/vigia/vigia.py) mira el BOE cada mañana: artículos de las 62 normas de Leyes cuya
+// redacción ha cambiado desde tu leyes.json y normas nuevas que las modifican. Aquí se cruza con tus temas y preguntas.
+// Es un aviso: la respuesta oficial no cambia (regla «la plantilla manda»). Desaparece al regenerar leyes.json en el PC.
+let VIGIA = null;
+function cargarVigia() {
+  return fetch('data/vigia.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((v) => (VIGIA = v)).catch(() => null);
+}
+function temasDeNorma(boe, ids) {
+  const ts = new Set();
+  (ids || []).forEach((id) => Q[id] && Q[id].tema && ts.add(Q[id].tema));
+  if (!ts.size) D.temas.forEach((t) => (t.leyes || []).some(([id]) => id === boe) && ts.add(t.id));
+  return [...ts].sort();
+}
+// Avisos ordenados por lo que pesan en el examen: preguntas reales que citan el artículo y peso de sus temas.
+function avisosVigia() {
+  if (!VIGIA || !D) return [];
+  const out = (VIGIA.cambios || []).map((c) => {
+    const ids = (c.ids || []).filter((id) => Q[id]);
+    const temas = temasDeNorma(c.norma, ids);
+    return Object.assign({}, c, { clave: 'v:' + c.id, ids, temas, peso: temas.reduce((x, t) => x + pesoTema(t), 0) });
+  });
+  for (const r of VIGIA.referencias || []) {
+    const temas = temasDeNorma(r.norma, []);
+    out.push({ tipo: 'ref', clave: `v:${r.norma}#${r.id}`, norma: r.norma, c: r.c, fecha: r.visto, rel: r.rel, texto: r.texto, ref: r.id, ids: [], temas, peso: temas.reduce((x, t) => x + pesoTema(t), 0) / 4 });
+  }
+  return out.sort((a, b) => b.ids.length - a.ids.length || b.peso - a.peso || String(b.fecha).localeCompare(String(a.fecha)));
+}
+const avisosVigiaPendientes = () => avisosVigia().filter((a) => !(E.vistos || {})[a.clave]);
+const vigiaDePregunta = (id) => avisosVigia().filter((a) => a.ids.includes(id));
+const vigiaDeTema = (tid) => avisosVigia().filter((a) => a.temas.includes(tid));
+function marcarVigiaVistos(lista) { E.vistos = E.vistos || {}; for (const a of lista) E.vistos[a.clave] = Date.now(); guardar(); }
+// Párrafos de antes y de ahora: lo que desaparece tachado y lo nuevo resaltado.
+function difParrafos(antes, ahora) {
+  const k = (x) => sinTildes(x).replace(/[^a-z0-9]+/g, ' ').trim();
+  const A = new Set((antes || []).map(k)), B = new Set((ahora || []).map(k));
+  const quitados = (antes || []).filter((x) => !B.has(k(x)));
+  return `${quitados.map((x) => `<p class="tachado">${esc(x)}</p>`).join('')}${(ahora || []).map((x) => `<p class="${A.has(k(x)) ? 'suave' : 'cambio'}">${esc(x)}</p>`).join('')}`;
+}
+function avisoVigiaHTML(a, { conVisto = false } = {}) {
+  const visto = conVisto && (E.vistos || {})[a.clave];
+  const temas = a.temas.length ? `Afecta a ${a.temas.map((t) => `<a href="#/tema/${t}">${t}</a>`).join(', ')}` : 'No la cita ningún tema';
+  const enlace = a.tipo === 'ref' ? `https://www.boe.es/buscar/doc.php?id=${encodeURIComponent(a.ref)}` : `https://www.boe.es/buscar/act.php?id=${encodeURIComponent(a.norma)}#${encodeURIComponent(a.b)}`;
+  const cab = a.tipo === 'ref' ? `${esc(a.c)}: ${esc(a.rel.toLowerCase())} ${esc(a.texto)}`
+    : a.tipo === 'baja' ? `${esc(a.c)} · ${esc(a.art)} ya no aparece en el texto consolidado`
+    : `${esc(a.c)} · ${esc(a.art)}`;
+  const cuando = a.tipo === 'ref' ? `Visto en el BOE el ${fechaBOE(a.fecha)}` : a.tipo === 'baja' ? `Detectado el ${fechaBOE(a.fecha)}` : `Cambió el ${fechaBOE(a.fecha)}${a.vigor ? (a.futuro ? ` · entra en vigor el ${fechaBOE(a.vigor)}` : ` · en vigor desde el ${fechaBOE(a.vigor)}`) : ''}`;
+  return `<div class="tarjeta vigia-item${visto ? ' visto' : ''}">
+    <p class="peque suave" style="margin:0 0 4px"><span class="chip aviso">BOE</span> ${cuando}</p>
+    <p style="margin:0 0 6px"><b>${cab}</b>${a.t && a.tipo === 'cambio' ? `<br><span class="suave peque">${esc(a.t)}</span>` : ''}</p>
+    <p class="peque" style="margin:0 0 8px">${temas}${a.ids.length ? ` · lo citan <b>${nPreg(a.ids.length)}</b> de examen` : ''}${a.temas.length ? ` · ${fmt(100 * a.temas.reduce((x, t) => x + pesoTema(t), 0), 1)} % del examen` : ''}</p>
+    ${a.tipo === 'cambio' ? `<details class="caso"><summary>Antes y ahora</summary><div class="texto dif">${difParrafos(a.antes, a.ahora)}</div></details>` : ''}
+    ${a.tipo === 'ref' ? '<p class="suave peque" style="margin:0 0 8px">El BOE aún no ha consolidado el texto: el artículo exacto saldrá aquí en unos días.</p>' : ''}
+    <div class="botones">${a.ids.length ? `<button class="boton peque primario" data-vigia-test="${esc(a.clave)}">Repasar esas preguntas</button>` : ''}${a.b && a.tipo !== 'baja' ? `<a class="boton peque" href="#/leyes/${esc(a.norma)}/${esc(a.b)}">Leer el artículo</a>` : ''}<a class="boton peque" href="${enlace}" target="_blank" rel="noopener">BOE</a>${conVisto && !visto ? `<button class="boton peque" data-vigia-visto="${esc(a.clave)}">Entendido</button>` : ''}</div>
+  </div>`;
+}
+function enlazarVigia(raiz, volver) {
+  $$('[data-vigia-visto]', raiz).forEach((b) => (b.onclick = () => { marcarVigiaVistos(avisosVigia().filter((a) => a.clave === b.dataset.vigiaVisto)); pintar.mantenerScroll = true; pintar(); }));
+  $$('[data-vigia-test]', raiz).forEach((b) => (b.onclick = () => {
+    const a = avisosVigia().find((x) => x.clave === b.dataset.vigiaTest);
+    const ids = a ? a.ids.filter((id) => corregible(Q[id])) : [];
+    if (!ids.length) { aviso('Esas preguntas no se pueden corregir (anuladas)'); return; }
+    sesion = { modo: 'test', ids: barajar(ids), i: 0, resp: {}, volver: volver || '#/vigia', titulo: `${a.c} · ${a.art}` };
+    location.hash = '#/test/sesion';
+  }));
+}
+function vVigia(main) {
+  cabecera('Vigía del BOE', { atras: '#/' });
+  const todos = avisosVigia(), pend = avisosVigiaPendientes();
+  const rev = VIGIA && VIGIA.generado ? `Última revisión del BOE: ${fechaBOE(VIGIA.generado)} · ${VIGIA.normas} normas.` : 'Aún no hay ninguna revisión del BOE.';
+  main.innerHTML = `<p class="suave">Cada mañana se revisan en el BOE las normas de la sección Leyes. Aquí sale cada artículo cuya redacción ha cambiado desde tu copia, ordenado por lo que pesa en el examen. La respuesta oficial de las preguntas no cambia: cambia lo que tienes que saber para el próximo examen.</p>
+    <p class="suave peque">${rev}</p>
+    ${pend.length ? `<div class="botones" style="margin-bottom:12px"><button class="boton" id="vigia-todo">Marcar los ${pend.length} como vistos</button></div>` : ''}
+    ${todos.length ? todos.map((a) => avisoVigiaHTML(a, { conVisto: true })).join('') : '<p class="vacio">Sin cambios en el BOE que afecten a tu temario.</p>'}`;
+  const b = $('#vigia-todo', main); if (b) b.onclick = () => { marcarVigiaVistos(pend); aviso('Marcados como vistos'); pintar(); };
+  enlazarVigia(main, '#/vigia');
+  if (!VIGIA) cargarVigia().then((v) => { if (v && ruta().vista === 'vigia') pintar(); });
+}
+// Convocatoria 2026 (BOE-A-2026-24839, 26-11-2026): plazo de solicitudes y lo nuevo del programa.
+const CONVOCATORIA = { boe: 'BOE-A-2026-24839', publicada: '2026-11-26', plazo: '2026-12-29' };
+const NUEVO_2026 = {
+  'VI.7': 'Entorno colaborativo: Microsoft Teams y OneDrive.',
+  'VI.8': 'Asistentes de inteligencia artificial en el puesto de trabajo. Uso responsable y riesgos.',
+};
 // ----------------------------------------------------- cambios respecto al temario de Daniel (temario.json → cambios)
 // Lo que una ley cambió DESPUÉS de la edición del temario (31-8-2026), comprobado en el BOE y marcado en amarillo en su párrafo.
 const cambiosTemario = () => (TD && TD.cambios) || [];
@@ -599,9 +685,28 @@ function vCambios(main) {
   const b = $('#todo-visto', main); if (b) b.onclick = () => { marcarCambiosVistos(pend); aviso('Marcados como vistos'); pintar(); };
   if (!todos.length) cargarTemario().then(() => { if (ruta().vista === 'cambios') pintar(); });
 }
-// Nada más abrir la app: si hay cambios que no has visto, salen en una hoja.
+// Nada más abrir la app: si hay cambios que no has visto, salen en una hoja. Primero los del vigía del BOE (nuevos).
+function hojaVigia(pv) {
+  const hoja = document.createElement('div');
+  hoja.id = 'hoja-cambios'; hoja.className = 'hoja-fondo';
+  hoja.innerHTML = `<div class="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo">
+    <p class="voz" style="margin:0">Vigía del BOE</p>
+    <h2 id="hoja-titulo" style="margin:4px 0 6px">${pv.length === 1 ? 'Ha cambiado una ley' : `Han cambiado ${pv.length} artículos`} de tu examen</h2>
+    <p class="suave peque" style="margin:0 0 10px">Detectado en el BOE desde tu última copia de las leyes. Ordenado por lo que pesa en el examen.</p>
+    <div class="hoja-lista">${pv.map((a) => avisoVigiaHTML(a)).join('')}</div>
+    <div class="botones hoja-botones"><button class="boton primario" id="hoja-visto">Entendido</button><button class="boton" id="hoja-luego">Más tarde</button></div></div>`;
+  document.body.appendChild(hoja);
+  document.documentElement.classList.add('con-hoja');
+  const cerrar = () => { hoja.remove(); document.documentElement.classList.remove('con-hoja'); if (['inicio', 'tema'].includes(ruta().vista)) { pintar.mantenerScroll = true; pintar(); } };
+  $('#hoja-visto', hoja).onclick = () => { marcarVigiaVistos(pv); cerrar(); };
+  $('#hoja-luego', hoja).onclick = () => { sessionStorage.setItem('c1.cambios.mas.tarde', '1'); cerrar(); };
+  hoja.addEventListener('click', (e) => { if (e.target.closest('a,[data-vigia-test]')) { sessionStorage.setItem('c1.cambios.mas.tarde', '1'); cerrar(); } });
+  enlazarVigia(hoja, '#/');
+}
 function avisarCambiosAlAbrir() {
   const pend = cambiosPendientes();
+  const pv = avisosVigiaPendientes();
+  if (pv.length && !sessionStorage.getItem('c1.cambios.mas.tarde') && !['test', 'simulacro', 'supuesto'].includes(ruta().vista) && !$('#hoja-cambios')) return hojaVigia(pv);
   if (!pend.length || sessionStorage.getItem('c1.cambios.mas.tarde') || ['test', 'simulacro', 'supuesto'].includes(ruta().vista) || $('#hoja-cambios')) return;
   const hoja = document.createElement('div');
   hoja.id = 'hoja-cambios'; hoja.className = 'hoja-fondo';
@@ -629,12 +734,23 @@ function vInicio(main) {
   const dias = fecha ? Math.ceil((fecha - new Date()) / 864e5) : null;
   const cambios = novedadesRecientes().filter(([sid]) => !(E.vistos || {})[sid]);
   const pendTemario = cambiosPendientes();
+  const pendVigia = avisosVigiaPendientes();
   const [c1, ...resto] = d.consejos;
+  const fechaES = (f) => new Date(f + 'T00:00:00').toLocaleDateString('es-ES');
+  // Avisos en una sola tarjeta, una línea cada uno: el plan de hoy tiene que verse sin desplazar en el móvil.
+  const lineas = [];
+  if (pendVigia.length) lineas.push(`<a class="aviso-linea fuerte" href="#/vigia"><span class="chip aviso">BOE</span><span><b>${pendVigia.length === 1 ? '1 cambio de ley' : `${pendVigia.length} cambios de ley`}</b> que tocan tu examen${pendVigia[0].temas.length ? ` (${pendVigia[0].temas.slice(0, 3).join(', ')})` : ''}</span><span aria-hidden="true">›</span></a>`);
+  if (hoy() <= CONVOCATORIA.plazo) lineas.push(`<a class="aviso-linea" href="https://www.boe.es/diario_boe/txt.php?id=${CONVOCATORIA.boe}" target="_blank" rel="noopener"><span class="chip">Convocatoria</span><span>Solicitudes hasta el <b>${fechaES(CONVOCATORIA.plazo)}</b>. Novedades en VI.7 y VI.8</span><span aria-hidden="true">›</span></a>`);
+  cambios.forEach(([sid, s]) => lineas.push(`<div class="aviso-linea"><span class="chip aviso">Ley</span><a href="#/tema/${s.temas[0]}">${esc(s.titulo.split(':')[0])} · ${s.temas.join(', ')}</a><button class="boton mini" data-visto="${esc(sid)}" aria-label="Entendido: ${esc(s.titulo)}">✓</button></div>`));
+  if (pendTemario.length) lineas.push(`<a class="aviso-linea" href="#/cambios"><span class="chip aviso">Temario</span><span>${pendTemario.length} ${pendTemario.length === 1 ? 'cambio' : 'cambios'} respecto a tu temario sin ver</span><span aria-hidden="true">›</span></a>`);
   const hechas = plan.tareas.filter((t) => t.hecha).length;
   main.innerHTML = `
     <p class="suave" style="margin-top:4px">${saludo()}${fecha && dias >= 0 ? ` Quedan <b>${dias}</b> días para el examen.` : ''} Fase: <b>${FASES[d.fase][0].toLowerCase()}</b>.</p>
-    ${pendTemario.length ? `<a class="tarjeta nota-cambio" href="#/cambios" style="display:block;text-decoration:none;color:inherit"><p style="margin:0 0 4px"><span class="chip aviso">Cambios de ley</span></p><p style="margin:0"><b>${pendTemario.length} ${pendTemario.length === 1 ? 'cambio' : 'cambios'} respecto a tu temario</b> que aún no has visto. Tócalo para verlos.</p></a>` : ''}
-    ${cambios.map(([sid, s]) => `<div class="tarjeta nota-cambio"><p style="margin:0 0 6px"><span class="chip aviso">Cambio de ley · ${esc(new Date(s.fecha + 'T00:00:00').toLocaleDateString('es-ES'))}</span></p><p style="margin:0 0 10px"><b>${esc(s.titulo)}</b>. Afecta a ${s.temas.map((t) => `<a href="#/tema/${t}">${t}</a>`).join(', ')}.</p><div class="botones"><a class="boton peque primario" href="#/tema/${s.temas[0]}">Ver qué cambia</a><button class="boton peque" data-visto="${esc(sid)}">Entendido</button></div></div>`).join('')}
+    ${lineas.length ? `<div class="tarjeta avisos-inicio">${lineas.join('')}</div>` : ''}
+    <div class="seccion"><h2>Tu plan de hoy</h2><span class="mas num">${hechas}/${plan.tareas.length} · ≈ ${fmt(plan.minDia)} min</span></div>
+    <div class="lista">${plan.tareas.map((t) => `<a class="fila-tema tarea ${t.hecha ? 'hecha' : ''}" href="${t.href || `#/test/plan/${t.clave}`}" style="grid-template-columns:28px 1fr auto"><span class="check" aria-hidden="true">${t.hecha ? '✓' : ''}</span><span><span class="t">${esc(t.titulo)}</span><span class="sub">${esc(t.detalle)}</span></span><span class="peso num">${t.min ? `${t.min}<small>min</small>` : ''}</span></a>`).join('')}</div>
+    <a class="boton primario ancho" href="#/test/plan/inteligente" style="margin-top:12px">Entrenamiento inteligente · 20 preguntas</a>
+    <p class="suave peque" style="margin-top:6px">Mezcla lo que se te olvida, tus puntos flojos que más pesan y lo nuevo que toca. El tiempo sale de la semana tipo del plan aplicada a tus ${E.ajustes.horas || 20} h en ${E.ajustes.dias || 6} días.</p>
     ${c1 ? `<div class="tarjeta preparador">
       <p class="voz">Tu preparador</p>
       <h3>${esc(c1.titulo)}</h3>
@@ -642,10 +758,6 @@ function vInicio(main) {
       <div class="botones"><a class="boton primario" href="${c1.accion[1]}">${esc(c1.accion[0])}</a><a class="boton" href="#/preparador">Diagnóstico completo</a></div>
       ${resto.length ? `<ul class="otros-consejos">${resto.slice(0, 3).map((x) => `<li><a href="${x.accion[1]}"><b>${esc(x.titulo)}</b></a></li>`).join('')}</ul>` : ''}
     </div>` : ''}
-    <div class="seccion"><h2>Tu plan de hoy</h2><span class="mas num">${hechas}/${plan.tareas.length} · ≈ ${fmt(plan.minDia)} min</span></div>
-    <div class="lista">${plan.tareas.map((t) => `<a class="fila-tema tarea ${t.hecha ? 'hecha' : ''}" href="${t.href || `#/test/plan/${t.clave}`}" style="grid-template-columns:28px 1fr auto"><span class="check" aria-hidden="true">${t.hecha ? '✓' : ''}</span><span><span class="t">${esc(t.titulo)}</span><span class="sub">${esc(t.detalle)}</span></span><span class="peso num">${t.min ? `${t.min}<small>min</small>` : ''}</span></a>`).join('')}</div>
-    <a class="boton primario ancho" href="#/test/plan/inteligente" style="margin-top:12px">Entrenamiento inteligente · 20 preguntas</a>
-    <p class="suave peque" style="margin-top:6px">Mezcla lo que se te olvida, tus puntos flojos que más pesan y lo nuevo que toca. El tiempo sale de la semana tipo del plan aplicada a tus ${E.ajustes.horas || 20} h en ${E.ajustes.dias || 6} días.</p>
     <div class="seccion"><h2>Cómo vas</h2><a class="mas" href="#/preparador">Diagnóstico</a></div>
     <div class="rejilla cifras">
       <div class="cifra"><b class="num">${fmt(100 * d.domExamen, 1)} %</b><span>del examen dominado${d.hace7 !== null ? ` · ${d.domExamen >= d.hace7 ? '+' : '−'}${fmt(Math.abs(100 * (d.domExamen - d.hace7)), 1)} en 7 días` : ''}</span></div>
@@ -717,7 +829,7 @@ function saludo() {
 
 function vMas(main) {
   cabecera('Más');
-  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['cambios', 'Cambios en tu temario', 'Lo que ha cambiado por ley desde su edición'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
+  main.innerHTML = `<div class="lista">${[['preparador', 'Preparador', 'Diagnóstico, puntos flojos y qué hacer'], ['simulacro', 'Simulacro', 'Una convocatoria entera con cronómetro'], ['supuesto', 'Supuestos prácticos', 'Un caso real entero: sus 20 preguntas en orden'], ['plan', 'Plan de estudio', 'Prioridades, semana tipo y vueltas'], ['chuletario', 'Chuletario', 'Plazos, cifras y mayorías'], ['leyes', 'Leyes', 'Texto vigente del BOE, con buscador'], ['vigia', 'Vigía del BOE', 'Cambios de ley de cada día que tocan tu examen'], ['cambios', 'Cambios en tu temario', 'Lo que ha cambiado por ley desde su edición'], ['analisis', 'Análisis de exámenes', 'Peso de cada tema y qué se repite'], ['ajustes', 'Ajustes', 'Fecha, aspecto, copia del progreso e instalar']]
     .map(([k, n, s]) => `<a class="fila-tema" href="#/${k}" style="grid-template-columns:34px 1fr auto"><span class="pestana" style="padding:0;color:var(--accent)">${icono(k)}</span><span><span class="t">${n}</span><span class="sub">${s}</span></span><span class="suave">›</span></a>`).join('')}</div>`;
 }
 
@@ -757,10 +869,13 @@ function vTema(main, [tid, pest, ancla]) {
   // Aviso de cambio de ley arriba del todo en Resumen, Guía y Esquema: el material del ECAP es anterior.
   const avisoReciente = recientes.length ? `<div class="nota-aviso" style="margin:0 0 10px"><b>Este tema ha cambiado por ley después de tu material.</b> Lo que digan la guía y el esquema sobre estos puntos está superado: manda lo de abajo.</div>${recientes.map((sid) => seccionNovedad(sid, pest === 'resumen')).join('')}` : '';
   const enSup = ids.filter((id) => Q[id].parte !== 'T').length;
+  const vt = vigiaDeTema(tid);
+  const avisoVigia = vt.length ? `<a class="nota-aviso" href="#/vigia" style="display:block;margin:0 0 10px;color:inherit"><b>El BOE ha cambiado ${vt.length === 1 ? 'una norma' : `${vt.length} artículos`} de este tema</b> después de tu copia de las leyes: ${vt.slice(0, 3).map((a) => esc(a.c + (a.art ? ' ' + a.art.replace('Artículo', 'art.') : ''))).join(', ')}. Tócalo para ver qué cambia.</a>` : '';
+  const nuevo26 = NUEVO_2026[tid] ? `<div class="nota-aviso" style="margin:0 0 10px"><b>Nuevo en el programa de 2026:</b> ${esc(NUEVO_2026[tid])} Aún no ha caído en ningún examen, así que no hay preguntas reales: estúdialo en el temario.</div>` : '';
   let cuerpo = '';
   if (pest === 'resumen') {
     cuerpo = `
-      ${avisoReciente}
+      ${avisoVigia}${nuevo26}${avisoReciente}
       ${t.programa ? `<p class="suave"><b>Programa oficial:</b> ${esc(t.programa)}</p>` : ''}
       <div class="rejilla cifras">
         <div class="cifra"><b class="num">${ids.length}</b><span>preguntas en 9 convocatorias</span></div>
@@ -791,11 +906,11 @@ function vTema(main, [tid, pest, ancla]) {
     if (!TD) { cuerpo = '<p class="vacio">Cargando el temario…</p>'; cargarTemario().then(() => { if (ruta().vista === 'tema') { pintar.mantenerScroll = true; pintar(); } }); }
     else if (!TD.temas[tid]) cuerpo = '<p class="vacio">Este tema no está en el temario de Daniel Rodríguez.</p>';
     else {
-      cuerpo = `${avisoReciente}${leyesTema(t)}${resumenApartados(tid)}<p class="suave peque">Temario de Daniel Rodríguez Oposiciones · fase ${TD.temas[tid].fase} de 10${TD.temas[tid].estrella ? ' · tema estrella' : ''}. Lo que haya cambiado por ley después de su edición va corregido en amarillo.</p>${temarioHTML(tid)}`;
+      cuerpo = `${avisoVigia}${nuevo26}${avisoReciente}${leyesTema(t)}${resumenApartados(tid)}<p class="suave peque">Temario de Daniel Rodríguez Oposiciones · fase ${TD.temas[tid].fase} de 10${TD.temas[tid].estrella ? ' · tema estrella' : ''}. Lo que haya cambiado por ley después de su edición va corregido en amarillo.</p>${temarioHTML(tid)}`;
       if (ancla) setTimeout(() => { const el = document.getElementById(`ap-${ancla}`) || document.getElementById(`b-${ancla}`); if (el) { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); } }, 30);
     }
-  } else if (pest === 'guia') cuerpo = avisoReciente + bloquesDoc(D.documentos[`guia:${tid}`]);
-  else if (pest === 'esquema') cuerpo = avisoReciente + bloquesDoc(D.documentos[`esquema:${tid}`]);
+  } else if (pest === 'guia') cuerpo = avisoVigia + nuevo26 + avisoReciente + bloquesDoc(D.documentos[`guia:${tid}`]);
+  else if (pest === 'esquema') cuerpo = avisoVigia + nuevo26 + avisoReciente + bloquesDoc(D.documentos[`esquema:${tid}`]);
   else if (pest === 'preguntas') {
     cuerpo = `<p class="suave peque">Las ${ids.length} preguntas reales de este tema, de la más reciente a la más antigua. Toca una para ver la respuesta oficial.</p>
       <div class="lista">${ids.slice().sort((a, b) => Q[b].conv.localeCompare(Q[a].conv)).map((id) => {
@@ -897,13 +1012,14 @@ function pintarPregunta(main) {
       <ol class="ops">${q.ops.map((o, i) => {
         let cls = '';
         if (r) cls = esBuena(q, i) ? 'bien' : i === r.elegida ? 'mal' : '';
-        return `<li><button class="op ${cls}" data-i="${i}" ${r ? 'disabled' : ''}><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span></button></li>`;
+        return `<li><button class="op ${cls}" data-i="${i}" ${r ? 'disabled' : ''}><span class="letra">${LETRAS[i]}</span><span>${esc(o)}</span>${cls === 'bien' ? '<span class="marca-ok" aria-label="Respuesta correcta">✓</span>' : cls === 'mal' ? '<span class="marca-mal" aria-label="Tu respuesta">✗</span>' : ''}</button></li>`;
       }).join('')}</ol>
       ${r ? `<div class="resultado ${q.desfasada ? '' : r.ok ? 'bien' : 'mal'}">${q.desfasada ? 'No puntúa: con la norma de hoy ninguna opción es correcta. Abajo tienes el dato actualizado.'
         : r.ok ? (q.exp && q.exp.hoy && q.exp.hoy.motivo === 'ley' ? 'Correcta en ese examen, pero ojo: la ley ha cambiado.' : r.dude ? 'Correcta, pero con duda: volverá antes.' : 'Correcta.')
         : q.okOficial !== undefined ? `No. Hoy la correcta es la ${q.validas.map((x) => LETRAS[x]).join(') o la ')}).` : `No. La respuesta oficial es la ${LETRAS[q.ok]}).`}</div>` : ''}
       ${r && q.provisional ? '<p class="suave peque" style="margin-top:10px">Respuesta de la plantilla <b>provisional</b> de ${esc(convNombre(q.conv))}: la definitiva podría cambiarla.</p>' : ''}
       ${r && q.avisos && !q.exp ? `<div class="nota-aviso"><b>Ojo, precepto reformado.</b> La respuesta marcada es la de la plantilla oficial de ${CONV[q.conv].anio}. Compruébala con la redacción vigente:</div>${q.avisos.map(seccionNovedad).join('')}` : ''}
+      ${r && vigiaDePregunta(q.id).length ? `<div class="nota-aviso"><b>Ojo: el BOE ha cambiado el artículo que cita esta pregunta</b> (${vigiaDePregunta(q.id).map((a) => esc(a.c + ' ' + a.art.replace('Artículo', 'art.') + ', ' + fechaBOE(a.fecha))).join('; ')}). La respuesta oficial sigue siendo la de la plantilla; para el próximo examen, mira <a href="#/vigia">qué cambia</a>.</div>` : ''}
       ${r ? explicacionHTML(q) : ''}
       ${r && !r.ok ? ayudaFallo(q) : ''}
     </div>
@@ -924,7 +1040,7 @@ function responder(i) {
   s.dudo = false;
   pintarPregunta($('#main'));
   pintarNav('test');
-  const r = $('.resultado'); if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  const r = $('.op.bien') || $('.resultado'); if (r) r.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function siguiente() { sesion.i++; pintarPregunta($('#main')); window.scrollTo(0, 0); }
 // Tras un fallo: cuántas veces la has fallado, si el tribunal la repite y dónde lo explica tu material.
@@ -1075,9 +1191,9 @@ function vSimulacro(main, args) {
   main.innerHTML = `
     <div class="tarjeta">
       <div class="campo"><span class="etq">Convocatoria</span><div class="opciones-fila">${convs.map((x) => `<button class="chip" data-c="${x.id}" aria-pressed="${c.conv === x.id}">${esc(convNombre(x.id))}${hechos(x.id).length ? ' ✓' : ''}</button>`).join('')}</div></div>
-      <div class="campo"><span class="etq">Segunda parte</span><div class="opciones-fila">${[['S1', 'Supuesto I'], ['S2', 'Supuesto II'], ['ambos', 'Los dos'], ['no', 'Solo el test']].map(([k, n]) => `<button class="chip" data-s="${k}" aria-pressed="${c.sup === k}">${n}</button>`).join('')}</div></div>
+      <div class="campo"><span class="etq">Segunda parte</span><div class="opciones-fila">${[['S1', 'Supuesto I'], ['S2', 'Supuesto II'], ['ambos', 'Los dos (práctica)'], ['no', 'Solo el test']].map(([k, n]) => `<button class="chip" data-s="${k}" aria-pressed="${c.sup === k}">${n}</button>`).join('')}</div></div>
       <div class="campo"><label for="min">Tiempo (minutos)</label><input id="min" type="number" inputmode="numeric" min="10" max="240" value="${c.min}"></div>
-      <p class="suave peque">Como en el examen: ${c.conv === '2018O' ? '60' : '70'} preguntas de test más 5 de reserva y, por supuesto, 20 más 5 de reserva. Cada error resta un tercio de un acierto y el blanco no resta (portadas de 2018 y 2019). La de 2019 da 100 minutos para el test y un supuesto. Las de reserva solo cuentan si se anuló alguna de su parte.</p>
+      <p class="suave peque">Como en la convocatoria de 2026 (<a href="https://www.boe.es/diario_boe/txt.php?id=${CONVOCATORIA.boe}" target="_blank" rel="noopener">BOE del 26-11-2026</a>): ${c.conv === '2018O' ? '60' : '70'} preguntas de test más 5 de reserva y <b>un supuesto a elegir entre dos</b>, de 20 preguntas más 5 de reserva, todo en 100 minutos. Cada error resta un tercio de un acierto y el blanco no resta. Cada parte vale 50 puntos y en cada una hay que sacar 25. Las de reserva solo cuentan si se anuló alguna de su parte.${c.sup === 'ambos' ? ' <b>Los dos supuestos no entran en el examen:</b> úsalo como práctica y sube el tiempo.' : ''}</p>
       <button class="boton primario ancho" id="ir">Empezar el simulacro</button>
     </div>
     <p class="suave peque" style="margin-top:10px">Las dos de 2025 son los exámenes del 23-5-2026 (ordinaria) y del 24-7-2026 (extraordinaria), con su plantilla definitiva del 8-9-2026.</p>
@@ -1700,7 +1816,7 @@ async function arrancar() {
   D.convocatorias.forEach((c) => (CONV[c.id] = c));
   pintar();
   sincronizarAhora();
-  cargarTemario().then(() => { avisarCambiosAlAbrir(); }).catch(() => {});
+  Promise.all([cargarTemario(), cargarVigia()]).then(() => { avisarCambiosAlAbrir(); if (avisosVigia().length && ['inicio', 'tema'].includes(ruta().vista) && !$('#hoja-cambios')) { pintar.mantenerScroll = true; pintar(); } }).catch(() => {});
   cargarTemario().then(() => { if (['inicio', 'tema', 'temas', 'plan', 'preparador'].includes(ruta().vista)) { pintar.mantenerScroll = true; pintar(); } });
 }
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
